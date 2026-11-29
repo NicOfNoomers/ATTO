@@ -10,7 +10,7 @@
   "meta": {
     "name": "Duty test A (equivalence)",
     "operator": "",
-    "pump_id": "TBD",
+    "pump_id": "261123-2",
     "description": "Duty test A (equivalence): carrier-PWM coil amplitude (firmware pump_driver_duty, protocol freq_amp); VM 2.50 V for the duty blocks, best frequency 600 Hz; supply rsd3305p; PPK2 on (battery-side current ~ D x coil current). Capsule-driver note 12."
   },
   "serial": {
