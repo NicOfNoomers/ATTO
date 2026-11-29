@@ -31,6 +31,7 @@ ap.add_argument("--no-first-scan", action="store_true", help="skip scan_A (the p
 ap.add_argument("--holds", default="", help="SHAKE SEARCH: holds at these frequencies (Hz, comma list), each --hold-s long and "
                 "followed by a full scan (NM 27 Nov: find the frequency where the gas breaks, then hold it long)")
 ap.add_argument("--hold-s", type=float, default=120.0)
+ap.add_argument("--scan-only", action="store_true", help="just the full scan (scan_A), nothing after it")
 ap.add_argument("--out", default=None)
 a = ap.parse_args()
 if not 0 < a.v <= 2500:
@@ -72,7 +73,7 @@ if any(not 1 <= h <= 3000 for h in holds):
 for k, h in enumerate(holds, 1):
     tests += [drive(h, a.hold_s, section="hold", rep=k, hold_hz=h), zero(10.0)]
     tests += scan("scan_hold", k)
-for r in range(1, (0 if holds else a.rounds) + 1):
+for r in range(1, (0 if (holds or a.scan_only) else a.rounds) + 1):
     if a.rest_s > 0:
         tests.append(zero(a.rest_s))
         tests += scan("scan_rest", r)
@@ -113,5 +114,5 @@ dur = sum(t.get("duration_s", 0) for t in tests if t["type"] == "constant") + 5 
 out = a.out or f"config_prime_scan_{a.pump}_{F}Hz.json"
 with open(out, "w", encoding="utf-8") as fh:
     json.dump(cfg, fh, indent=2)
-what = (f"holds {a.holds} x {a.hold_s:g} s" if a.holds else (f"{a.rest_s:g} s rest" if a.rest_s > 0 else (f"sweep {a.sweep} up+down" if a.sweep else f"prime at {F} Hz")))
+what = ("scan only" if a.scan_only else None) or (f"holds {a.holds} x {a.hold_s:g} s" if a.holds else (f"{a.rest_s:g} s rest" if a.rest_s > 0 else (f"sweep {a.sweep} up+down" if a.sweep else f"prime at {F} Hz")))
 print(f"wrote {out}: scan + {a.rounds} x [{what} + scan], about {dur / 60:.0f} min")

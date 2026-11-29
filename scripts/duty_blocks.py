@@ -8,7 +8,8 @@ Per constant drive block (>= 5 s at f > 0) of merged.csv:
   current       PPK2 bins over the same window (PPK2 time -> host time via power/anchors.csv) = battery-side current
   power         VM x I (mW); energy per uL = P / Q (mJ/uL); uL per J
   dose_ul       for blocks <= 15 s: integral of (flow - zero) from the block start to 10 s after it (start transient
-                and tail included)
+                and tail included); i_dose_ma / charge_mc: battery current averaged over the whole dose and its charge
+                (block means: the PPK2's 100 kS/s aliases the 50 kHz carrier, so use means, not peaks)
 Equivalence (test A): for each f, the duty block at D x VM = V against the D = 1 block at VM = V: flow ratio
 (pass if within +-15 %) and I_duty / (D x I_ref) (~1 if the battery current is D x the coil current).
 Writes duty_blocks.csv into the run folder.
@@ -100,14 +101,20 @@ for t0, t1, fr, i, j in blocks:
     qm = sum(fl) / len(fl) if fl else float("nan")
     p_mw = vm / 1000.0 * cur
     dose = ""
-    if dur <= 15:
+    i_dose, q_mc = "", ""
+    if dur <= 15:                                   # whole-dose battery current and charge (start included)
+        j0, j1 = bisect.bisect_left(bt, t0), bisect.bisect_right(bt, t1)
+        if j1 - j0 > 10:
+            i_dose = round(sum(bi[j0:j1]) / (j1 - j0), 3)
+            q_mc = round(i_dose * dur, 2)
         pts = [(t[k], q[k] - z0) for k in range(i, len(t)) if t0 <= t[k] <= t1 + 10.0 and q[k] == q[k]]
         dose = round(sum(0.5 * (y0 + y1) * (x1 - x0) for (x0, y0), (x1, y1) in zip(pts, pts[1:])) / 60.0, 3)
     rows.append({"t0_s": round(t0, 1), "dur_s": round(dur, 1), "vm_mv": round(vm), "f_hz": int(fr), "carrier_duty": round(d, 4),
                  "carrier_hz": car, "v_eff_mv": round(vm * d), "flow_ul_min": round(qm, 1),
                  "flow_sd": round(st.pstdev(fl), 1) if len(fl) > 1 else "", "i_ma": round(cur, 3),
                  "p_mw": round(p_mw, 2), "mj_per_ul": round(p_mw * 60.0 / qm, 2) if qm and qm > 0.5 else "",
-                 "ul_per_j": round(qm / 60.0 / (p_mw / 1000.0), 1) if p_mw > 0 and qm == qm else "", "dose_ul": dose})
+                 "ul_per_j": round(qm / 60.0 / (p_mw / 1000.0), 1) if p_mw > 0 and qm == qm else "", "dose_ul": dose,
+                 "i_dose_ma": i_dose, "charge_mc": q_mc})
 with open(os.path.join(R, "duty_blocks.csv"), "w", newline="") as fh:
     w = csv.DictWriter(fh, fieldnames=list(rows[0].keys()) if rows else ["t0_s"])
     w.writeheader()
