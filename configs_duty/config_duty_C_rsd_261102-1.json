@@ -1,0 +1,202 @@
+{
+  "port": "COM3",
+  "baud": 115200,
+  "read_timeout_s": 0.2,
+  "start_time": null,
+  "end_time": null,
+  "break_seconds_between_tests": 0.0,
+  "send_zero_on_exit": true,
+  "require_pump_id": true,
+  "meta": {
+    "name": "Duty test C (lowest working duty)",
+    "operator": "",
+    "pump_id": "261102-1",
+    "description": "Duty test C (lowest working duty): carrier-PWM coil amplitude (firmware pump_driver_duty, protocol freq_amp); VM 2.50 V for the duty blocks, best frequency 600 Hz; supply rsd3305p; PPK2 on (battery-side current ~ D x coil current). Capsule-driver note 12."
+  },
+  "serial": {
+    "protocol": "freq_amp"
+  },
+  "protocol": "freq_amp",
+  "driver": {
+    "carrier_duty": 1.0,
+    "carrier_hz": 50000,
+    "ramp_s": 0.0
+  },
+  "flow_sensor": {
+    "backend": "fluigent",
+    "channel": 0,
+    "sample_rate_hz": 25.0
+  },
+  "supply": {
+    "mode": "rsd3305p",
+    "channel": 1,
+    "current_limit_ma": 60,
+    "max_mv": 2500,
+    "initial_mv": 2500,
+    "tolerance_mv": 50,
+    "step_timeout_s": 10,
+    "off_on_exit": true,
+    "eol": "LF",
+    "address": "COM7"
+  },
+  "power": {
+    "enabled": true,
+    "backend": "ppk2",
+    "port": "auto",
+    "bin_ms": 10.0,
+    "watch_ma": 57,
+    "watch_hold_ms": 300,
+    "raw_every_min": 10,
+    "raw_length_s": 2.0,
+    "post_run_tail_s": 10.0
+  },
+  "tests": [
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 10.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "voltage",
+      "voltage_mv": 2500,
+      "while_waiting": "zero",
+      "settle_s": 5,
+      "note": "VM 2.50 V by the supply"
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "carrier_duty": 0.4,
+      "carrier_hz": 50000,
+      "section": "C_lowest",
+      "v_eff_mv": 1000
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "carrier_duty": 0.36,
+      "carrier_hz": 50000,
+      "section": "C_lowest",
+      "v_eff_mv": 900
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "carrier_duty": 0.32,
+      "carrier_hz": 50000,
+      "section": "C_lowest",
+      "v_eff_mv": 800
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "carrier_duty": 0.28,
+      "carrier_hz": 50000,
+      "section": "C_lowest",
+      "v_eff_mv": 700
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "carrier_duty": 0.24,
+      "carrier_hz": 50000,
+      "section": "C_lowest",
+      "v_eff_mv": 600
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "carrier_duty": 0.2,
+      "carrier_hz": 50000,
+      "section": "C_lowest",
+      "v_eff_mv": 500
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "carrier_duty": 0.16,
+      "carrier_hz": 50000,
+      "section": "C_lowest",
+      "v_eff_mv": 400
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0
+    }
+  ]
+}
