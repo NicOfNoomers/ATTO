@@ -47,23 +47,31 @@ static float duty = 1.0f, rampS = 0.0f;
 static uint32_t carrierSet = 50000, fSet = 0;
 static bool running = false;
 
-static inline uint32_t ccLow(float d) {                 // CC giving "low for d of the period" (outputs inverted)
+static volatile uint32_t ccLoNow = 0, ccHiNow = 0;   // precomputed (main context): the ISR does integer work only
+static volatile uint8_t ccDirty = 1;
+
+static uint32_t ccLow(float d) {                        // CC giving "low for d of the period" (outputs inverted)
   if (polFlip) d = 1.0f - d;
   if (d >= 0.999f) return perP1;                        // never matches: low all period
   if (d <= 0.0f) return 0;
   return (uint32_t)(d * perP1 + 0.5f);
 }
 
-static inline void writeCCB() {
-  uint32_t lo = ccLow(dutyNow), hi = ccLow(0.0f);
-  if (fwd) { TCC0->CCB[CC_IN1].reg = hi; TCC0->CCB[CC_IN2].reg = lo; }
-  else     { TCC0->CCB[CC_IN1].reg = lo; TCC0->CCB[CC_IN2].reg = hi; }
+static void setDutyNow(float d) {                       // main context only (float maths stays out of the ISR)
+  dutyNow = d;
+  uint32_t lo = ccLow(d), hi = ccLow(0.0f);
+  noInterrupts(); ccLoNow = lo; ccHiNow = hi; ccDirty = 1; interrupts();
 }
 
-void TCC0_Handler() {
+static inline void writeCCB() {
+  if (fwd) { TCC0->CCB[CC_IN1].reg = ccHiNow; TCC0->CCB[CC_IN2].reg = ccLoNow; }
+  else     { TCC0->CCB[CC_IN1].reg = ccLoNow; TCC0->CCB[CC_IN2].reg = ccHiNow; }
+}
+
+void TCC0_Handler() {                                   // every carrier period: count, swap at the half-cycle
   TCC0->INTFLAG.reg = TCC_INTFLAG_OVF;
-  if (++cnt >= nHalf) { cnt = 0; fwd ^= 1; }
-  writeCCB();                                           // applied at the next UPDATE (end of this carrier period)
+  if (++cnt >= nHalf) { cnt = 0; fwd ^= 1; writeCCB(); ccDirty = 0; }
+  else if (ccDirty) { writeCCB(); ccDirty = 0; }        // ramp / duty change within a half-cycle
 }
 
 static void pinsCoast() {
@@ -91,12 +99,12 @@ static void tccStart(uint32_t f) {
   TCC0->DRVCTRL.reg = (1u << (TCC_DRVCTRL_INVEN_Pos + CC_IN2)) | (1u << (TCC_DRVCTRL_INVEN_Pos + CC_IN1));
   TCC0->PER.reg = perP1 - 1;
   while (TCC0->SYNCBUSY.bit.PER) {}
-  uint32_t lo = ccLow(dutyNow), hi = ccLow(0.0f);
-  TCC0->CC[CC_IN1].reg = hi; TCC0->CC[CC_IN2].reg = lo;
+  setDutyNow(dutyNow);                                   // recompute for the new PER
+  TCC0->CC[CC_IN1].reg = ccHiNow; TCC0->CC[CC_IN2].reg = ccLoNow;
   while (TCC0->SYNCBUSY.reg & (TCC_SYNCBUSY_CC0 | TCC_SYNCBUSY_CC1 | TCC_SYNCBUSY_CC3)) {}
   writeCCB();
   TCC0->INTENSET.reg = TCC_INTENSET_OVF;
-  NVIC_SetPriority(TCC0_IRQn, 0);
+  NVIC_SetPriority(TCC0_IRQn, 1);                      // below USB, so the serial port always answers
   NVIC_EnableIRQ(TCC0_IRQn);
 #if IN1_ON_D3
   pinPeripheral(PIN_IN1, PIO_TIMER_ALT);
@@ -110,9 +118,9 @@ static void tccStart(uint32_t f) {
 
 static void rampTo(float target) {
   float from = dutyNow;
-  if (rampS <= 0.0f || fabsf(target - from) < 0.005f) { dutyNow = target; return; }
+  if (rampS <= 0.0f || fabsf(target - from) < 0.005f) { setDutyNow(target); return; }
   uint32_t steps = (uint32_t)(rampS * fabsf(target - from) * 200.0f) + 1;   // 5 ms steps, 0 -> 1 takes rampS
-  for (uint32_t k = 1; k <= steps; k++) { dutyNow = from + (target - from) * (float)k / (float)steps; delay(5); }
+  for (uint32_t k = 1; k <= steps; k++) { setDutyNow(from + (target - from) * (float)k / (float)steps); delay(5); }
 }
 
 static void setFreq(uint32_t f) {
@@ -127,7 +135,7 @@ static void setFreq(uint32_t f) {
   delayMicroseconds(60);                                 // DRV8837 wake-up
   bool was = running;
   if (was) { NVIC_DisableIRQ(TCC0_IRQn); }
-  if (!was) dutyNow = (rampS > 0) ? 0.0f : duty;
+  if (!was) setDutyNow((rampS > 0) ? 0.0f : duty);
   tccStart(f);
   running = true; fSet = f;
   if (dutyNow != duty) rampTo(duty);
@@ -149,24 +157,39 @@ static void status() {
 
 
 static void selfTest() {
+  // Each half-cycle is measured with the TCC interrupt paused, so the pins hold that half's carrier waveform and the
+  // sampler isn't blinded by the ISR at the start of every period (first version: ~6 % low-phase bias) nor misled by
+  // the flag running one period ahead of the buffered CC update (~2 %). The coil sees ~50 ms of one polarity per half.
   if (!running) { Serial.println("TEST needs a running drive (send a frequency first)"); return; }
   const uint32_t b1 = (uint32_t)g_APinDescription[PIN_IN1].ulPin, b2 = (uint32_t)g_APinDescription[PIN_IN2].ulPin;
   PORT->Group[0].PINCFG[b1].bit.INEN = 1;
   PORT->Group[0].PINCFG[b2].bit.INEN = 1;
-  uint32_t n[2] = {0, 0}, h1[2] = {0, 0}, h2[2] = {0, 0};
-  for (uint32_t k = 0; k < 100000; k++) {
-    uint8_t half = fwd;
-    uint32_t in = PORT->Group[0].IN.reg;
-    n[half]++; h1[half] += (in >> b1) & 1u; h2[half] += (in >> b2) & 1u;
-    for (volatile uint8_t w = 0; w < (uint8_t)(k % 7); w++) {}       // de-correlate from the carrier
+  const uint32_t b0 = (uint32_t)g_APinDescription[PIN_D0].ulPin;   // D0 is on the IN1 net: with the wire it mirrors D9
+  float r1[2], r2[2];
+  uint32_t nm = 0, nt = 0;
+  for (uint8_t h = 0; h < 2; h++) {                    // h = 1: forward, 0: reverse
+    uint32_t t0 = millis();
+    while (!(fwd == h && cnt == 2) && millis() - t0 < 2000) {}   // two periods into the half: CCs applied
+    NVIC_DisableIRQ(TCC0_IRQn);
+    uint32_t n = 0, h1 = 0, h2 = 0;
+    for (uint32_t k = 0; k < 60000; k++) {
+      uint32_t in = PORT->Group[0].IN.reg;
+      n++; h1 += (in >> b1) & 1u; h2 += (in >> b2) & 1u;
+      nt++; nm += (((in >> b0) ^ (in >> b1)) & 1u) == 0;
+      for (volatile uint8_t w = 0; w < (uint8_t)(k % 13); w++) {}
+    }
+    TCC0->INTFLAG.reg = TCC_INTFLAG_OVF;
+    NVIC_EnableIRQ(TCC0_IRQn);
+    r1[h] = 100.0f * h1 / n; r2[h] = 100.0f * h2 / n;
   }
   Serial.print("TEST D="); Serial.print((float)dutyNow, 3);
-  Serial.print(" fwd: IN1 high "); Serial.print(n[1] ? 100.0f * h1[1] / n[1] : -1.0f, 1);
-  Serial.print(" % IN2 high "); Serial.print(n[1] ? 100.0f * h2[1] / n[1] : -1.0f, 1);
-  Serial.print(" % | rev: IN1 high "); Serial.print(n[0] ? 100.0f * h1[0] / n[0] : -1.0f, 1);
-  Serial.print(" % IN2 high "); Serial.print(n[0] ? 100.0f * h2[0] / n[0] : -1.0f, 1);
+  Serial.print(" fwd: IN1 high "); Serial.print(r1[1], 1);
+  Serial.print(" % IN2 high "); Serial.print(r2[1], 1);
+  Serial.print(" % | rev: IN1 high "); Serial.print(r1[0], 1);
+  Serial.print(" % IN2 high "); Serial.print(r2[0], 1);
   Serial.print(" % | expected fwd IN1 100, IN2 "); Serial.print(100.0f * (1.0f - (float)dutyNow), 1);
-  Serial.println(" (rev mirrored)");
+  Serial.print(" (rev mirrored) | wire D9->IN1: D0 matches D9 in "); Serial.print(100.0f * nm / nt, 1);
+  Serial.println(" % (wire in: ~100)");
 }
 
 static char line[48];
@@ -189,7 +212,7 @@ static void handle(char *s) {
       break;
     }
     case 'R': case 'r': { float r = atof(v); if (r < 0) r = 0; if (r > 1.5f) r = 1.5f; rampS = r; break; }
-    case 'P': case 'p': { polFlip = atoi(v) ? 1 : 0; break; }
+    case 'P': case 'p': { polFlip = atoi(v) ? 1 : 0; setDutyNow(dutyNow); break; }
     case '?': status(); break;
     case 'T': case 't': selfTest(); break;
     default: break;
