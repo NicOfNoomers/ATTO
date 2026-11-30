@@ -22,8 +22,30 @@
 //   "T"         self-test while running: samples the IN1 / IN2 pins ~100000 times (PORT input buffer) and reports the
 //               fraction of time each is high in the forward and the reverse half-cycle. Expected: forward IN1 100 %,
 //               IN2 (1 - D) x 100 %; reverse mirrored. A mismatch means flip the polarity with "P 1".
+//
+// v2 (30 Nov 2026): test A on the rig hung at a 20 Hz -> 0 Hz stop. The driver kept driving, stopped reading USB, and
+// the dashboard blocked on its next write. Hardening: (1) a stop takes the pins from the TCC before anything else, so
+// the drive ends at once; (2) every register-sync wait is bounded; (3) a ~1 s hardware watchdog resets the chip if the
+// main loop stalls (pins and nSLEEP come back low = pump stopped; USB re-enumerates, so the host gets an error, not a
+// hang). The bootloader is unaffected (a reset disables the WDT).
 #include <Arduino.h>
 #include "wiring_private.h"
+
+#define SYNC_WAIT(cond) do { uint32_t _n = 0; while ((cond) && ++_n < 200000UL) {} } while (0)   // ~30 ms cap
+
+static void wdtStart() {
+  GCLK->GENDIV.reg = GCLK_GENDIV_ID(2) | GCLK_GENDIV_DIV(4);              // OSCULP32K / 2^(4+1) = 1.024 kHz
+  GCLK->GENCTRL.reg = GCLK_GENCTRL_ID(2) | GCLK_GENCTRL_GENEN | GCLK_GENCTRL_SRC_OSCULP32K | GCLK_GENCTRL_DIVSEL;
+  SYNC_WAIT(GCLK->STATUS.bit.SYNCBUSY);
+  GCLK->CLKCTRL.reg = GCLK_CLKCTRL_ID_WDT | GCLK_CLKCTRL_CLKEN | GCLK_CLKCTRL_GEN_GCLK2;
+  SYNC_WAIT(GCLK->STATUS.bit.SYNCBUSY);
+  WDT->CTRL.reg = 0;
+  SYNC_WAIT(WDT->STATUS.bit.SYNCBUSY);
+  WDT->CONFIG.reg = WDT_CONFIG_PER_1K;                                   // 1024 cycles of 1.024 kHz = ~1 s
+  WDT->CTRL.reg = WDT_CTRL_ENABLE;
+  SYNC_WAIT(WDT->STATUS.bit.SYNCBUSY);
+}
+static inline void wdtFeed() { if (!WDT->STATUS.bit.SYNCBUSY) WDT->CLEAR.reg = WDT_CLEAR_CLEAR_KEY; }
 
 #define IN1_ON_D3 0
 static const uint8_t PIN_IN2 = 1;                       // D1 = PA04, TCC0/WO[0] -> CC[0]
@@ -74,11 +96,11 @@ void TCC0_Handler() {                                   // every carrier period:
   else if (ccDirty) { writeCCB(); ccDirty = 0; }        // ramp / duty change within a half-cycle
 }
 
-static void pinsCoast() {
-  TCC0->CTRLA.bit.ENABLE = 0;
-  while (TCC0->SYNCBUSY.bit.ENABLE) {}
+static void pinsCoast() {                              // pins to GPIO low FIRST (PMUXEN cleared): the drive ends here
   pinMode(PIN_IN1, OUTPUT); digitalWrite(PIN_IN1, LOW);
   pinMode(PIN_IN2, OUTPUT); digitalWrite(PIN_IN2, LOW);
+  TCC0->CTRLA.bit.ENABLE = 0;
+  SYNC_WAIT(TCC0->SYNCBUSY.bit.ENABLE);
 }
 
 static void tccStart(uint32_t f) {
@@ -90,18 +112,18 @@ static void tccStart(uint32_t f) {
   perP1 = p; nHalf = n; cnt = 0; fwd = 1;
   PM->APBCMASK.reg |= PM_APBCMASK_TCC0;
   GCLK->CLKCTRL.reg = GCLK_CLKCTRL_CLKEN | GCLK_CLKCTRL_GEN_GCLK0 | GCLK_CLKCTRL_ID_TCC0_TCC1;
-  while (GCLK->STATUS.bit.SYNCBUSY) {}
+  SYNC_WAIT(GCLK->STATUS.bit.SYNCBUSY);
   TCC0->CTRLA.bit.ENABLE = 0;
-  while (TCC0->SYNCBUSY.bit.ENABLE) {}
+  SYNC_WAIT(TCC0->SYNCBUSY.bit.ENABLE);
   TCC0->CTRLA.reg = TCC_CTRLA_PRESCALER_DIV1;
   TCC0->WAVE.reg = TCC_WAVE_WAVEGEN_NPWM;
-  while (TCC0->SYNCBUSY.bit.WAVE) {}
+  SYNC_WAIT(TCC0->SYNCBUSY.bit.WAVE);
   TCC0->DRVCTRL.reg = (1u << (TCC_DRVCTRL_INVEN_Pos + CC_IN2)) | (1u << (TCC_DRVCTRL_INVEN_Pos + CC_IN1));
   TCC0->PER.reg = perP1 - 1;
-  while (TCC0->SYNCBUSY.bit.PER) {}
+  SYNC_WAIT(TCC0->SYNCBUSY.bit.PER);
   setDutyNow(dutyNow);                                   // recompute for the new PER
   TCC0->CC[CC_IN1].reg = ccHiNow; TCC0->CC[CC_IN2].reg = ccLoNow;
-  while (TCC0->SYNCBUSY.reg & (TCC_SYNCBUSY_CC0 | TCC_SYNCBUSY_CC1 | TCC_SYNCBUSY_CC3)) {}
+  SYNC_WAIT(TCC0->SYNCBUSY.reg & (TCC_SYNCBUSY_CC0 | TCC_SYNCBUSY_CC1 | TCC_SYNCBUSY_CC3));
   writeCCB();
   TCC0->INTENSET.reg = TCC_INTENSET_OVF;
   NVIC_SetPriority(TCC0_IRQn, 1);                      // below USB, so the serial port always answers
@@ -113,19 +135,19 @@ static void tccStart(uint32_t f) {
 #endif
   pinPeripheral(PIN_IN2, PIO_TIMER);
   TCC0->CTRLA.bit.ENABLE = 1;
-  while (TCC0->SYNCBUSY.bit.ENABLE) {}
+  SYNC_WAIT(TCC0->SYNCBUSY.bit.ENABLE);
 }
 
 static void rampTo(float target) {
   float from = dutyNow;
   if (rampS <= 0.0f || fabsf(target - from) < 0.005f) { setDutyNow(target); return; }
   uint32_t steps = (uint32_t)(rampS * fabsf(target - from) * 200.0f) + 1;   // 5 ms steps, 0 -> 1 takes rampS
-  for (uint32_t k = 1; k <= steps; k++) { setDutyNow(from + (target - from) * (float)k / (float)steps); delay(5); }
+  for (uint32_t k = 1; k <= steps; k++) { setDutyNow(from + (target - from) * (float)k / (float)steps); delay(5); wdtFeed(); }
 }
 
 static void setFreq(uint32_t f) {
   if (f == 0) {
-    if (running) { rampTo(0.0f); NVIC_DisableIRQ(TCC0_IRQn); pinsCoast(); }
+    if (running) { rampTo(0.0f); pinsCoast(); NVIC_DisableIRQ(TCC0_IRQn); }
     digitalWrite(PIN_NSLEEP, LOW);
     running = false; fSet = 0;
     return;
@@ -143,7 +165,7 @@ static void setFreq(uint32_t f) {
 
 static void status() {
   float fAct = running ? (float)TCC_CLK / (2.0f * nHalf * perP1) : 0.0f;
-  Serial.print("PUMP_DRIVER_DUTY v1 mcu=samd21 in1=D"); Serial.print(PIN_IN1);
+  Serial.print("PUMP_DRIVER_DUTY v2 mcu=samd21 wdt=1 in1=D"); Serial.print(PIN_IN1);
   Serial.print(" f="); Serial.print(fSet);
   Serial.print(" f_act="); Serial.print(fAct, 2);
   Serial.print(" D="); Serial.print(duty, 3);
@@ -169,7 +191,7 @@ static void selfTest() {
   uint32_t nm = 0, nt = 0;
   for (uint8_t h = 0; h < 2; h++) {                    // h = 1: forward, 0: reverse
     uint32_t t0 = millis();
-    while (!(fwd == h && cnt == 2) && millis() - t0 < 2000) {}   // two periods into the half: CCs applied
+    while (!(fwd == h && cnt == 2) && millis() - t0 < 2000) { wdtFeed(); }   // two periods into the half: CCs applied
     NVIC_DisableIRQ(TCC0_IRQn);
     uint32_t n = 0, h1 = 0, h2 = 0;
     for (uint32_t k = 0; k < 60000; k++) {
@@ -180,6 +202,7 @@ static void selfTest() {
     }
     TCC0->INTFLAG.reg = TCC_INTFLAG_OVF;
     NVIC_EnableIRQ(TCC0_IRQn);
+    wdtFeed();
     r1[h] = 100.0f * h1 / n; r2[h] = 100.0f * h2 / n;
   }
   Serial.print("TEST D="); Serial.print((float)dutyNow, 3);
@@ -226,9 +249,11 @@ void setup() {
   pinMode(PIN_IN1, OUTPUT); digitalWrite(PIN_IN1, LOW);
   pinMode(PIN_IN2, OUTPUT); digitalWrite(PIN_IN2, LOW);
   Serial.begin(115200);
+  wdtStart();
 }
 
 void loop() {
+  wdtFeed();
   while (Serial.available()) {
     char ch = Serial.read();
     if (ch == '\n' || ch == '\r' || ch == '?') {

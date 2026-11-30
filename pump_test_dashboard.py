@@ -698,10 +698,13 @@ def format_schedule(total_s: float, proj: List[Tuple[Dict[str, Any], datetime, b
 
 
 # ---------------- serial ----------------
+DRIVER_WRITE_TIMEOUT_S = 2.0   # 30 Nov 2026: a driver that stopped reading USB blocked the runner forever (test A)
+
+
 def serial_open(port: str, baud: int, timeout_s: float = 0.2):
     if serial is None:
         raise RuntimeError("pyserial missing. Install with: pip install pyserial")
-    ser = serial.Serial(port=port, baudrate=baud, timeout=timeout_s)
+    ser = serial.Serial(port=port, baudrate=baud, timeout=timeout_s, write_timeout=DRIVER_WRITE_TIMEOUT_S)
     time.sleep(1.0)  # many boards reset on open
     try:
         if ser.in_waiting:
@@ -710,20 +713,37 @@ def serial_open(port: str, baud: int, timeout_s: float = 0.2):
         log_exception("serial_open: failed to flush input buffer")
     return ser
 
+
+def ser_flush(ser, timeout_s: float = DRIVER_WRITE_TIMEOUT_S):
+    """Bounded flush. pyserial's flush() polls out_waiting forever if the device stops taking data; this raises
+    SerialTimeoutException instead, so the run stops with an error (and the supply is switched off in teardown)."""
+    t_end = time.monotonic() + timeout_s
+    while True:
+        try:
+            if not ser.out_waiting:
+                return
+        except Exception:
+            return
+        if time.monotonic() > t_end:
+            raise serial.SerialTimeoutException(
+                f"driver did not take data within {timeout_s:.1f} s (firmware not reading USB?)")
+        time.sleep(0.01)
+
+
 def serial_send_freq(ser, hz: int, protocol: str):
     hz = int(hz)
     if protocol == "freq_only":
         ser.write(f"{hz}\n".encode("utf-8"))
     else:
         ser.write(f"F {hz}\n".encode("utf-8"))
-    ser.flush()
+    ser_flush(ser)
 
 def serial_send_duty(ser, duty: float, protocol: str):
     if protocol != "freq_duty":
         return
     duty = clamp(float(duty), 0.0, 1.0)
     ser.write(f"D {duty:.4f}\n".encode("utf-8"))
-    ser.flush()
+    ser_flush(ser)
 
 
 def serial_send_drive(ser, carrier_duty: float, carrier_hz: int, protocol: str, ramp_s: Optional[float] = None):
@@ -735,7 +755,7 @@ def serial_send_drive(ser, carrier_duty: float, carrier_hz: int, protocol: str, 
         ser.write(f"R {clamp(float(ramp_s), 0.0, 1.5):.3f}\n".encode("utf-8"))
     ser.write(f"C {int(carrier_hz)}\n".encode("utf-8"))
     ser.write(f"A {clamp(float(carrier_duty), 0.0, 1.0):.4f}\n".encode("utf-8"))
-    ser.flush()
+    ser_flush(ser)
 
 
 def drive_cfg(cfg: Dict[str, Any]) -> Dict[str, Any]:
