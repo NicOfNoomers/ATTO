@@ -32,5 +32,17 @@ Rig: pump 261102-1, RSD3305P at 2.5 V -> PPK2 (ammeter) -> driver VM, 600 Hz, ca
 ## Design implication for the capsule
 A bulk capacitor at the bridge VM (tens of uF, low ESR). Otherwise the cells' internal resistance sees the 50 kHz pulsed current (0 in brake, coil current in drive): sag and extra loss.
 
+## Test B, capsule dose pattern (20261130_013527_938478_duty_B_261102-1_r4)
+10 s on / 60 s off, x10 per level, ramp 1.5 s, 600 Hz, carrier 50 kHz, VM 2.5 V.
+Dose = flow integral from the block start to 10 s after it ends (ramp and sensor tail included); zero -2.27 uL/min removed.
+
+| D | V_eff | uL per 10 s dose (n = 10) | range | first / last | steady flow (uL/min) |
+|---|---|---|---|---|---|
+| 0.40 | 1.0 V | 17.20 +- 0.07 | 17.09-17.30 (CV 0.4 %) | 17.30 / 17.29 | 104.6 +- 0.9 |
+| 0.32 | 0.8 V | 11.49 +- 0.04 | 11.44-11.59 (CV 0.3 %) | 11.48 / 11.59 | 70.0 +- 0.4 |
+
+- No drift over 23 min. Test C, 30 min earlier, gave 105 / 69 uL/min at the same D, so test C's fall with D is the duty, not drift.
+- Battery current per dose: bounded only (< ~6 mA at D <= 0.4, from the supply readback); the PPK2 reads artifacts.
+
 ## Still running at the time of writing
-Test B (10 s doses at V_eff 1.0 and 0.8 V, ramp 1.5 s) and test A (duty vs RSD plain drive 0.6-1.5 V, interleaved 2.5 V references), done ~02:35. Tables follow in this file.
+Test A (duty vs RSD plain drive 0.6-1.5 V, interleaved 2.5 V references), done ~02:35.
