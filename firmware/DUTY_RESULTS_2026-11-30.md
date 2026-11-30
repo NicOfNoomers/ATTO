@@ -66,14 +66,12 @@ Battery current: plain-drive blocks give true PPK2 currents (7.5-18.4 mA), which
   +-1 mA. Power is 3-21 % above plain drive at the same V_eff, about the measurement uncertainty.
 - Flow at 20 Hz agrees within +-10 % at 0.8-1.5 V. The 600 Hz equivalence (the strong test) needs a rerun.
 
-## Test A rerun on firmware v2 (20261130_024734_999086_duty_A_261102-1_r5, 02:47-03:22)
+## Test A rerun on firmware v2 (20261130_024734_999086_duty_A_261102-1_r5, 02:47-03:22): FLOW DATA INVALID
 - Firmware v2 flashed on the rig (flash_driver_uf2.py), driver check passed, watchdog held D = 0.5 over 70 s.
 - The run finished cleanly, all 86 blocks, no serial timeouts; the 20 Hz -> 0 Hz stop that hung r4 passed.
-- BUT the pump delivered almost nothing: 600 Hz plain drive 0.5 / 1.0 / 1.7 / 2.5 / 3.6-5.9 uL/min at 0.6-1.5 V,
-  against 105 uL/min at D 0.4 in tests C and B (01:28-01:59). Raw flow never above 11.5 uL/min. The flow zero
-  moved from -1.4..-2.6 to +1.6 uL/min.
-- The state changed between 01:59 and 02:47: the 27 min hang, then the cable swap and handling. Pump (gas) or
-  flow sensor (bubble) is not yet known.
-- In that weak state, duty = plain within noise (SD 0.3-0.4 uL/min) at 600 Hz:
-  1.0 V 1.9 vs 1.7, 1.2 V 2.6-2.7 vs 2.5-2.6, 1.5 V 3.7 vs 3.6. The 125 kHz carrier at D 0.4 gives the same 1.9.
-  NOT a valid healthy-pump equivalence: the 600 Hz test at ~100 uL/min flows is still owed.
+- The "flow" column is NOT flow. The Fluigent flow unit (FRP SN 1384) dropped out when the driver cable was
+  swapped, so channel 0 (read as flow) was the IPS pressure sensor (SN 10806, mbar). Signs: 58 distinct values in
+  0.17 steps, range -1.0..11.5.
+- Corrected: an earlier version of this section called it a pump-state collapse. That was wrong.
+- Power and supply data of r5 are valid. The flow unit is reconnected (ch 0 flow, ch 1 pressure again).
+- Test A needs another run for the 600 Hz flow equivalence.
