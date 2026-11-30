@@ -75,3 +75,36 @@ Battery current: plain-drive blocks give true PPK2 currents (7.5-18.4 mA), which
 - Corrected: an earlier version of this section called it a pump-state collapse. That was wrong.
 - Power and supply data of r5 are valid. The flow unit is reconnected (ch 0 flow, ch 1 pressure again).
 - Test A needs another run for the 600 Hz flow equivalence.
+
+## Test A r6: VALID equivalence (20261130_033320_154558_duty_A_261102-1_r6, 03:33-04:08, firmware v2)
+Flow unit checked on ch 0 before the start; flow real (2114 distinct values, up to 242 uL/min). Clean finish.
+
+600 Hz, duty at VM 2.5 V vs plain drive at V_eff (supply), rounds 2 and 3:
+
+| V_eff | plain (uL/min) | duty r2 / r3 | difference |
+|---|---|---|---|
+| 0.6 V | 38.7 | 42.5 / 42.1 | +9..+10 % |
+| 0.8 V | 74.0 | 83.1 / 81.6 | +10..+12 % |
+| 1.0 V | 124.2 | 127.2 / 124.3 | 0..+2 % |
+| 1.2 V | 166.4 | 163.6 / 165.9 | -2..0 % |
+| 1.5 V | 208.6 | 208.2 / 209.6 | 0 % |
+| 1.0 V, 125 kHz carrier | 124.2 | 130.0 / 127.6 | +3..+5 % |
+
+- All 12 pass +-15 %. The two drives are identical within 2 % at 1.0-1.5 V; duty gives ~10 % more at 0.6-0.8 V. The carrier (50 vs 125 kHz) makes no difference.
+- 20 Hz: within 4 % at 1.0-1.5 V; 0.6-0.8 V are at 1-2 uL/min (noise).
+- Battery current: supply readback calibrated on the 15 plain blocks (readback = 0.906 x I - 3.16 mA, floor ~3.5 mA).
+  - 600 Hz: D 0.48 -> 5.0-5.1 mA (model D x I_coil 6.0); D 0.60 -> 9.0 (9.6). Lower D is below the floor (model 1.4-3.6 mA).
+  - 20 Hz: D 0.40 -> 4.6 (4.7); D 0.48 -> 7.9 (6.6); D 0.60 -> 11.2 (10.3); 125 kHz D 0.40 -> 4.6 (4.7).
+  - Conclusion: battery current = D x coil current within the readback's +-1 mA; the duty drive is a near-lossless step-down.
+- Energy per uL at 600 Hz: 4.6 mJ/uL at V_eff 1.2 V (12.6 mW, 165 uL/min) and 6.5 at 1.5 V (22.5 mW, 209 uL/min), vs 14 mJ/uL at plain 2.5 V (73 mW, 311 uL/min).
+  - Lower drive voltage is ~2-3x more energy-efficient per uL. The duty drive gives that from a fixed cell voltage.
+
+## Summary for the capsule
+- Duty (carrier PWM, slow decay) = plain drive at V_eff = D x VM: flow within +-2 % at 1.0-1.5 V, ~+10 % at 0.6-0.8 V (600 Hz). Carrier 50 or 125 kHz.
+- Battery current = D x coil current; energy per uL 4.6-6.5 mJ at V_eff 1.2-1.5 V vs 14 at 2.5 V.
+- Doses: 17.20 +- 0.07 uL per 10 s at V_eff 1.0 V, 11.49 +- 0.04 at 0.8 V (n = 10 each).
+- Lowest working D < 0.16 (20 uL/min at 0.4 V).
+- Rig/firmware lessons:
+  - PPK2 can't measure 50 kHz pulsed current without a bulk cap.
+  - Firmware v2 (watchdog, safe stop) fixed a driver hang.
+  - Check that Fluigent ch 0 is the flow unit after any USB handling.
