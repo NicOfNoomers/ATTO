@@ -44,5 +44,24 @@ Dose = flow integral from the block start to 10 s after it ends (ramp and sensor
 - No drift over 23 min. Test C, 30 min earlier, gave 105 / 69 uL/min at the same D, so test C's fall with D is the duty, not drift.
 - Battery current per dose: bounded only (< ~6 mA at D <= 0.4, from the supply readback); the PPK2 reads artifacts.
 
-## Still running at the time of writing
-Test A (duty vs RSD plain drive 0.6-1.5 V, interleaved 2.5 V references), done ~02:35.
+## Test A, equivalence: round 1 only (20261130_015934_075022_duty_A_261102-1_r4)
+Design: 3 rounds x [plain drive (D = 1) with the supply at 0.6/0.8/1.0/1.2/1.5 V; duty drive at VM 2.5 V with
+D 0.24-0.60 (same V_eff); D 0.40 at a 125 kHz carrier]. Round 1 at 20 Hz, rounds 2-3 at 600 Hz.
+The run HUNG at block 28 (20 Hz D 0.60 -> 0 Hz, 02:10): the driver kept driving and the runner blocked on the
+driver port. It ended at 02:37 when the driver USB was unplugged. Only round 1 (20 Hz) has data; 600 Hz did not run.
+Fix in b893a59 (firmware v2 with watchdog, dashboard write timeout); not flashed yet.
+
+Battery current: plain-drive blocks give true PPK2 currents (7.5-18.4 mA), which calibrate the RSD3305P readback
+(readback = 1.044 x I_true - 3.88 mA, 1 mA steps, blind below ~3.7 mA true). Applied to the duty blocks:
+
+| V_eff | D | I_batt measured | model D x I_coil(V_eff) | P from 2.5 V (plain at V_eff) | flow duty / plain (uL/min) |
+|---|---|---|---|---|---|
+| 0.6 V | 0.24 | < 3.7 mA | 1.8 mA | - | 0.6 / 1.3 (noise floor) |
+| 0.8 V | 0.32 | < 3.7 mA | 3.1 mA | - | 1.6 / 1.6 |
+| 1.0 V | 0.40 | 5.6 mA | 4.9 mA | 14.0 mW (12.3) | 2.7 / 2.5 |
+| 1.2 V | 0.48 | 8.5 mA | 7.1 mA | 21.3 mW (17.6) | 4.2 / 4.0 |
+| 1.5 V | 0.60 | 11.4 mA | 11.0 mA | 28.5 mW (27.6) | 6.1 / 6.8 |
+
+- The duty drive acts as a near-lossless step-down: battery current = D x coil current within the readback's
+  +-1 mA. Power is 3-21 % above plain drive at the same V_eff, about the measurement uncertainty.
+- Flow at 20 Hz agrees within +-10 % at 0.8-1.5 V. The 600 Hz equivalence (the strong test) needs a rerun.
