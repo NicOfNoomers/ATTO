@@ -44,11 +44,12 @@
     "backend": "ppk2",
     "port": "auto",
     "bin_ms": 10.0,
-    "watch_ma": 57,
+    "watch_ma": 250,
     "watch_hold_ms": 300,
-    "raw_every_min": 10,
-    "raw_length_s": 2.0,
-    "post_run_tail_s": 10.0
+    "raw_every_min": 1,
+    "raw_length_s": 3.0,
+    "post_run_tail_s": 10.0,
+    "note": "NM 30 Nov: allow the duty-block current reading. With 50 kHz carrier PWM the PPK2 auto-ranges ~38 times per ms and its bin means read ~130 mA of range-switch artifacts (true current ~5-10 mA). Trip raised 57 -> 250 mA; the RSD3305P's own 60 mA limit is the protection. Raw 3 s snapshots every minute give the true current (range-3 samples); supply readback gives 1 s block means."
   },
   "tests": [
     {
