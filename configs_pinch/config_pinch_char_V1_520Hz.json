@@ -1,0 +1,279 @@
+{
+  "port": "COM3",
+  "baud": 115200,
+  "read_timeout_s": 0.2,
+  "start_time": null,
+  "end_time": null,
+  "break_seconds_between_tests": 0.0,
+  "send_zero_on_exit": true,
+  "require_pump_id": true,
+  "meta": {
+    "name": "Pinch PQ",
+    "description": "PQ through the pinch-valve loop (motor squeezes the flex tube) at 520, 520, 520 Hz: touch search, open point, positions - steps past touch, closing sweep to 300 mbar or plateau (blocked outlet), targets - mbar; settle 5 s, measure 20 s per point. 2.50 V by the RSD3305P (COM7); PPK2 on; limit 330 mbar (and 95 % of the sensor range). Loop: pump -> flow -> pressure -> flex tube -> reservoir. Plunger off the tube and pump at 0 Hz at the start. Results: pinch_pq.csv, pinch/. Before the PQ: 2 priming rounds at 520 Hz, each followed by flow checks at [520] Hz (20 s each); primed = the last two rounds agree within ~3 %. After the PQ: flow checks at [520] Hz (post_check).",
+    "operator": "",
+    "pump_id": "PINCH_CHAR_TBD",
+    "freqs_hz": [
+      520,
+      520,
+      520
+    ]
+  },
+  "serial": {
+    "protocol": "freq_only"
+  },
+  "protocol": "freq_only",
+  "flow_sensor": {
+    "backend": "fluigent",
+    "channel": 0,
+    "sample_rate_hz": 25.0
+  },
+  "pressure": {
+    "enabled": true,
+    "mode": "pinch",
+    "backend": "arduino",
+    "port": "COM6",
+    "baud": 115200,
+    "firmware": "v2",
+    "sensor": {
+      "backend": "fluigent",
+      "channel": 1
+    },
+    "limit_mbar": 330.0,
+    "min_mbar": -60.0,
+    "microsteps": 16,
+    "pos_min": 0,
+    "pos_max": 2470,
+    "pos_margin": 30,
+    "clear_reserve_steps": 150,
+    "ul_per_step": 0.4049,
+    "pinch": {
+      "touch_mbar": 3.0,
+      "start_retract_steps": 0.0,
+      "back_limit_steps": 0.0,
+      "back_limit_pos": null,
+      "approach_steps": 0.0,
+      "max_search_steps": 800.0,
+      "max_squeeze_steps": 40.0
+    }
+  },
+  "supply": {
+    "mode": "rsd3305p",
+    "channel": 1,
+    "current_limit_ma": 60,
+    "max_mv": 2500,
+    "initial_mv": 2500,
+    "tolerance_mv": 50,
+    "step_timeout_s": 10,
+    "off_on_exit": true,
+    "eol": "LF",
+    "address": "COM7"
+  },
+  "power": {
+    "enabled": true,
+    "backend": "ppk2",
+    "port": "auto",
+    "bin_ms": 10.0,
+    "watch_ma": 57,
+    "watch_hold_ms": 300,
+    "raw_every_min": 10,
+    "raw_length_s": 2.0,
+    "post_run_tail_s": 10.0
+  },
+  "tests": [
+    {
+      "type": "voltage",
+      "voltage_mv": 2500,
+      "while_waiting": "zero",
+      "settle_s": 5,
+      "note": "2.50 V by the supply"
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 520,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "section": "prime_at",
+      "rep": 1
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 5.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 416,
+      "duration_s": 10.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "section": "prime_at",
+      "rep": 1
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 5.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 624,
+      "duration_s": 10.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "section": "prime_at",
+      "rep": 1
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 10.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 520,
+      "duration_s": 20.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "section": "prime_check",
+      "rep": 1,
+      "check_hz": 520
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 10.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 520,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "section": "prime_at",
+      "rep": 2
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 5.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 416,
+      "duration_s": 10.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "section": "prime_at",
+      "rep": 2
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 5.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 624,
+      "duration_s": 10.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "section": "prime_at",
+      "rep": 2
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 10.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 520,
+      "duration_s": 20.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "section": "prime_check",
+      "rep": 2,
+      "check_hz": 520
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 10.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 10.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "pinch_pq",
+      "frequencies_hz": [
+        520,
+        520,
+        520
+      ],
+      "positions_steps": [],
+      "targets_mbar": [],
+      "close_max": true,
+      "max_stop_mbar": 300.0,
+      "settle_s": 5.0,
+      "measure_s": 20.0,
+      "hold_timeout_s": 60.0,
+      "spin_up_s": 10.0,
+      "section": "pinch_pq",
+      "level_mv": 2500
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 10.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 520,
+      "duration_s": 20.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "section": "post_check",
+      "rep": 0,
+      "check_hz": 520
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 10.0,
+      "repeat": 1,
+      "settle_ms": 0
+    }
+  ]
+}
