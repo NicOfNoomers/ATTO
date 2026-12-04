@@ -1,0 +1,469 @@
+{
+  "port": "COM3",
+  "baud": 115200,
+  "read_timeout_s": 0.2,
+  "start_time": null,
+  "end_time": null,
+  "break_seconds_between_tests": 0.0,
+  "send_zero_on_exit": true,
+  "require_pump_id": true,
+  "meta": {
+    "name": "Duty test B (capsule dose pattern)",
+    "operator": "",
+    "pump_id": "261123-2",
+    "description": "Duty test B (capsule dose pattern): carrier-PWM coil amplitude (firmware pump_driver_duty, protocol freq_amp); VM 2.50 V for the duty blocks, best frequency 600 Hz; supply rsd3305p; PPK2 on (battery-side current ~ D x coil current). Capsule-driver note 12."
+  },
+  "serial": {
+    "protocol": "freq_amp"
+  },
+  "protocol": "freq_amp",
+  "driver": {
+    "carrier_duty": 1.0,
+    "carrier_hz": 50000,
+    "ramp_s": 1.5
+  },
+  "flow_sensor": {
+    "backend": "fluigent",
+    "channel": 0,
+    "sample_rate_hz": 25.0
+  },
+  "supply": {
+    "mode": "rsd3305p",
+    "channel": 1,
+    "current_limit_ma": 60,
+    "max_mv": 2500,
+    "initial_mv": 2500,
+    "tolerance_mv": 50,
+    "step_timeout_s": 10,
+    "off_on_exit": true,
+    "eol": "LF",
+    "address": "COM7"
+  },
+  "power": {
+    "enabled": true,
+    "backend": "ppk2",
+    "port": "auto",
+    "bin_ms": 10.0,
+    "watch_ma": 57,
+    "watch_hold_ms": 300,
+    "raw_every_min": 10,
+    "raw_length_s": 2.0,
+    "post_run_tail_s": 10.0
+  },
+  "tests": [
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 10.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "voltage",
+      "voltage_mv": 2500,
+      "while_waiting": "zero",
+      "settle_s": 5,
+      "note": "VM 2.50 V by the supply"
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 10.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "carrier_duty": 0.4,
+      "carrier_hz": 50000,
+      "section": "B_dose",
+      "rep": 1,
+      "v_eff_mv": 1000
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 60.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 10.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "carrier_duty": 0.4,
+      "carrier_hz": 50000,
+      "section": "B_dose",
+      "rep": 2,
+      "v_eff_mv": 1000
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 60.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 10.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "carrier_duty": 0.4,
+      "carrier_hz": 50000,
+      "section": "B_dose",
+      "rep": 3,
+      "v_eff_mv": 1000
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 60.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 10.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "carrier_duty": 0.4,
+      "carrier_hz": 50000,
+      "section": "B_dose",
+      "rep": 4,
+      "v_eff_mv": 1000
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 60.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 10.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "carrier_duty": 0.4,
+      "carrier_hz": 50000,
+      "section": "B_dose",
+      "rep": 5,
+      "v_eff_mv": 1000
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 60.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 10.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "carrier_duty": 0.4,
+      "carrier_hz": 50000,
+      "section": "B_dose",
+      "rep": 6,
+      "v_eff_mv": 1000
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 60.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 10.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "carrier_duty": 0.4,
+      "carrier_hz": 50000,
+      "section": "B_dose",
+      "rep": 7,
+      "v_eff_mv": 1000
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 60.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 10.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "carrier_duty": 0.4,
+      "carrier_hz": 50000,
+      "section": "B_dose",
+      "rep": 8,
+      "v_eff_mv": 1000
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 60.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 10.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "carrier_duty": 0.4,
+      "carrier_hz": 50000,
+      "section": "B_dose",
+      "rep": 9,
+      "v_eff_mv": 1000
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 60.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 10.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "carrier_duty": 0.4,
+      "carrier_hz": 50000,
+      "section": "B_dose",
+      "rep": 10,
+      "v_eff_mv": 1000
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 60.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 10.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "carrier_duty": 0.32,
+      "carrier_hz": 50000,
+      "section": "B_dose",
+      "rep": 1,
+      "v_eff_mv": 800
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 60.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 10.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "carrier_duty": 0.32,
+      "carrier_hz": 50000,
+      "section": "B_dose",
+      "rep": 2,
+      "v_eff_mv": 800
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 60.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 10.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "carrier_duty": 0.32,
+      "carrier_hz": 50000,
+      "section": "B_dose",
+      "rep": 3,
+      "v_eff_mv": 800
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 60.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 10.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "carrier_duty": 0.32,
+      "carrier_hz": 50000,
+      "section": "B_dose",
+      "rep": 4,
+      "v_eff_mv": 800
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 60.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 10.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "carrier_duty": 0.32,
+      "carrier_hz": 50000,
+      "section": "B_dose",
+      "rep": 5,
+      "v_eff_mv": 800
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 60.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 10.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "carrier_duty": 0.32,
+      "carrier_hz": 50000,
+      "section": "B_dose",
+      "rep": 6,
+      "v_eff_mv": 800
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 60.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 10.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "carrier_duty": 0.32,
+      "carrier_hz": 50000,
+      "section": "B_dose",
+      "rep": 7,
+      "v_eff_mv": 800
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 60.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 10.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "carrier_duty": 0.32,
+      "carrier_hz": 50000,
+      "section": "B_dose",
+      "rep": 8,
+      "v_eff_mv": 800
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 60.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 10.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "carrier_duty": 0.32,
+      "carrier_hz": 50000,
+      "section": "B_dose",
+      "rep": 9,
+      "v_eff_mv": 800
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 60.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 10.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "carrier_duty": 0.32,
+      "carrier_hz": 50000,
+      "section": "B_dose",
+      "rep": 10,
+      "v_eff_mv": 800
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 60.0,
+      "repeat": 1,
+      "settle_ms": 0
+    }
+  ]
+}

@@ -1,0 +1,856 @@
+{
+  "port": "COM3",
+  "baud": 115200,
+  "read_timeout_s": 0.2,
+  "start_time": null,
+  "end_time": null,
+  "break_seconds_between_tests": 0.0,
+  "send_zero_on_exit": true,
+  "require_pump_id": true,
+  "meta": {
+    "name": "Duty test A (equivalence)",
+    "operator": "",
+    "pump_id": "261102-1",
+    "description": "Duty test A (equivalence): carrier-PWM coil amplitude (firmware pump_driver_duty, protocol freq_amp); VM 2.50 V for the duty blocks, best frequency 600 Hz; supply rsd3305p; PPK2 on (battery-side current ~ D x coil current). Capsule-driver note 12."
+  },
+  "serial": {
+    "protocol": "freq_amp"
+  },
+  "protocol": "freq_amp",
+  "driver": {
+    "carrier_duty": 1.0,
+    "carrier_hz": 50000,
+    "ramp_s": 0.0
+  },
+  "flow_sensor": {
+    "backend": "fluigent",
+    "channel": 0,
+    "sample_rate_hz": 25.0
+  },
+  "supply": {
+    "mode": "rsd3305p",
+    "channel": 1,
+    "current_limit_ma": 60,
+    "max_mv": 2500,
+    "initial_mv": 2500,
+    "tolerance_mv": 50,
+    "step_timeout_s": 10,
+    "off_on_exit": true,
+    "eol": "LF",
+    "address": "COM7"
+  },
+  "power": {
+    "enabled": true,
+    "backend": "ppk2",
+    "port": "auto",
+    "bin_ms": 10.0,
+    "watch_ma": 250,
+    "watch_hold_ms": 300,
+    "raw_every_min": 1,
+    "raw_length_s": 3.0,
+    "post_run_tail_s": 10.0,
+    "note": "NM 30 Nov: allow the duty-block current reading. With 50 kHz carrier PWM the PPK2 auto-ranges ~38 times per ms and its bin means read ~130 mA of range-switch artifacts (true current ~5-10 mA). Trip raised 57 -> 250 mA; the RSD3305P's own 60 mA limit is the protection. Raw 3 s snapshots every minute give the true current (range-3 samples); supply readback gives 1 s block means."
+  },
+  "tests": [
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 10.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "voltage",
+      "voltage_mv": 2500,
+      "while_waiting": "zero",
+      "settle_s": 5,
+      "note": "VM 2.50 V by the supply"
+    },
+    {
+      "type": "voltage",
+      "voltage_mv": 600,
+      "while_waiting": "zero",
+      "settle_s": 5,
+      "note": "VM 0.60 V by the supply"
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 20,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 600,
+      "carrier_duty": 1.0,
+      "carrier_hz": 50000,
+      "section": "A_reference",
+      "f_group": 20,
+      "v_eff_mv": 600
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "voltage",
+      "voltage_mv": 800,
+      "while_waiting": "zero",
+      "settle_s": 5,
+      "note": "VM 0.80 V by the supply"
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 20,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 800,
+      "carrier_duty": 1.0,
+      "carrier_hz": 50000,
+      "section": "A_reference",
+      "f_group": 20,
+      "v_eff_mv": 800
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "voltage",
+      "voltage_mv": 1000,
+      "while_waiting": "zero",
+      "settle_s": 5,
+      "note": "VM 1.00 V by the supply"
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 20,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 1000,
+      "carrier_duty": 1.0,
+      "carrier_hz": 50000,
+      "section": "A_reference",
+      "f_group": 20,
+      "v_eff_mv": 1000
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "voltage",
+      "voltage_mv": 1200,
+      "while_waiting": "zero",
+      "settle_s": 5,
+      "note": "VM 1.20 V by the supply"
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 20,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 1200,
+      "carrier_duty": 1.0,
+      "carrier_hz": 50000,
+      "section": "A_reference",
+      "f_group": 20,
+      "v_eff_mv": 1200
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "voltage",
+      "voltage_mv": 1500,
+      "while_waiting": "zero",
+      "settle_s": 5,
+      "note": "VM 1.50 V by the supply"
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 20,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 1500,
+      "carrier_duty": 1.0,
+      "carrier_hz": 50000,
+      "section": "A_reference",
+      "f_group": 20,
+      "v_eff_mv": 1500
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "voltage",
+      "voltage_mv": 2500,
+      "while_waiting": "zero",
+      "settle_s": 5,
+      "note": "VM 2.50 V by the supply"
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 20,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "carrier_duty": 0.24,
+      "carrier_hz": 50000,
+      "section": "A_duty",
+      "f_group": 20,
+      "v_eff_mv": 600
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 20,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "carrier_duty": 0.32,
+      "carrier_hz": 50000,
+      "section": "A_duty",
+      "f_group": 20,
+      "v_eff_mv": 800
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 20,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "carrier_duty": 0.4,
+      "carrier_hz": 50000,
+      "section": "A_duty",
+      "f_group": 20,
+      "v_eff_mv": 1000
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 20,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "carrier_duty": 0.48,
+      "carrier_hz": 50000,
+      "section": "A_duty",
+      "f_group": 20,
+      "v_eff_mv": 1200
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 20,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "carrier_duty": 0.6,
+      "carrier_hz": 50000,
+      "section": "A_duty",
+      "f_group": 20,
+      "v_eff_mv": 1500
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 20,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "carrier_duty": 0.4,
+      "carrier_hz": 125000,
+      "section": "A_duty_125k",
+      "f_group": 20,
+      "v_eff_mv": 1000
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "voltage",
+      "voltage_mv": 600,
+      "while_waiting": "zero",
+      "settle_s": 5,
+      "note": "VM 0.60 V by the supply"
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 600,
+      "carrier_duty": 1.0,
+      "carrier_hz": 50000,
+      "section": "A_reference",
+      "f_group": 600,
+      "v_eff_mv": 600
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "voltage",
+      "voltage_mv": 800,
+      "while_waiting": "zero",
+      "settle_s": 5,
+      "note": "VM 0.80 V by the supply"
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 800,
+      "carrier_duty": 1.0,
+      "carrier_hz": 50000,
+      "section": "A_reference",
+      "f_group": 600,
+      "v_eff_mv": 800
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "voltage",
+      "voltage_mv": 1000,
+      "while_waiting": "zero",
+      "settle_s": 5,
+      "note": "VM 1.00 V by the supply"
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 1000,
+      "carrier_duty": 1.0,
+      "carrier_hz": 50000,
+      "section": "A_reference",
+      "f_group": 600,
+      "v_eff_mv": 1000
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "voltage",
+      "voltage_mv": 1200,
+      "while_waiting": "zero",
+      "settle_s": 5,
+      "note": "VM 1.20 V by the supply"
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 1200,
+      "carrier_duty": 1.0,
+      "carrier_hz": 50000,
+      "section": "A_reference",
+      "f_group": 600,
+      "v_eff_mv": 1200
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "voltage",
+      "voltage_mv": 1500,
+      "while_waiting": "zero",
+      "settle_s": 5,
+      "note": "VM 1.50 V by the supply"
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 1500,
+      "carrier_duty": 1.0,
+      "carrier_hz": 50000,
+      "section": "A_reference",
+      "f_group": 600,
+      "v_eff_mv": 1500
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "voltage",
+      "voltage_mv": 2500,
+      "while_waiting": "zero",
+      "settle_s": 5,
+      "note": "VM 2.50 V by the supply"
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "carrier_duty": 0.24,
+      "carrier_hz": 50000,
+      "section": "A_duty",
+      "f_group": 600,
+      "v_eff_mv": 600
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "carrier_duty": 0.32,
+      "carrier_hz": 50000,
+      "section": "A_duty",
+      "f_group": 600,
+      "v_eff_mv": 800
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "carrier_duty": 0.4,
+      "carrier_hz": 50000,
+      "section": "A_duty",
+      "f_group": 600,
+      "v_eff_mv": 1000
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "carrier_duty": 0.48,
+      "carrier_hz": 50000,
+      "section": "A_duty",
+      "f_group": 600,
+      "v_eff_mv": 1200
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "carrier_duty": 0.6,
+      "carrier_hz": 50000,
+      "section": "A_duty",
+      "f_group": 600,
+      "v_eff_mv": 1500
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "carrier_duty": 0.4,
+      "carrier_hz": 125000,
+      "section": "A_duty_125k",
+      "f_group": 600,
+      "v_eff_mv": 1000
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "voltage",
+      "voltage_mv": 600,
+      "while_waiting": "zero",
+      "settle_s": 5,
+      "note": "VM 0.60 V by the supply"
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 600,
+      "carrier_duty": 1.0,
+      "carrier_hz": 50000,
+      "section": "A_reference",
+      "f_group": 600,
+      "v_eff_mv": 600
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "voltage",
+      "voltage_mv": 800,
+      "while_waiting": "zero",
+      "settle_s": 5,
+      "note": "VM 0.80 V by the supply"
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 800,
+      "carrier_duty": 1.0,
+      "carrier_hz": 50000,
+      "section": "A_reference",
+      "f_group": 600,
+      "v_eff_mv": 800
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "voltage",
+      "voltage_mv": 1000,
+      "while_waiting": "zero",
+      "settle_s": 5,
+      "note": "VM 1.00 V by the supply"
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 1000,
+      "carrier_duty": 1.0,
+      "carrier_hz": 50000,
+      "section": "A_reference",
+      "f_group": 600,
+      "v_eff_mv": 1000
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "voltage",
+      "voltage_mv": 1200,
+      "while_waiting": "zero",
+      "settle_s": 5,
+      "note": "VM 1.20 V by the supply"
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 1200,
+      "carrier_duty": 1.0,
+      "carrier_hz": 50000,
+      "section": "A_reference",
+      "f_group": 600,
+      "v_eff_mv": 1200
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "voltage",
+      "voltage_mv": 1500,
+      "while_waiting": "zero",
+      "settle_s": 5,
+      "note": "VM 1.50 V by the supply"
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 1500,
+      "carrier_duty": 1.0,
+      "carrier_hz": 50000,
+      "section": "A_reference",
+      "f_group": 600,
+      "v_eff_mv": 1500
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "voltage",
+      "voltage_mv": 2500,
+      "while_waiting": "zero",
+      "settle_s": 5,
+      "note": "VM 2.50 V by the supply"
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "carrier_duty": 0.24,
+      "carrier_hz": 50000,
+      "section": "A_duty",
+      "f_group": 600,
+      "v_eff_mv": 600
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "carrier_duty": 0.32,
+      "carrier_hz": 50000,
+      "section": "A_duty",
+      "f_group": 600,
+      "v_eff_mv": 800
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "carrier_duty": 0.4,
+      "carrier_hz": 50000,
+      "section": "A_duty",
+      "f_group": 600,
+      "v_eff_mv": 1000
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "carrier_duty": 0.48,
+      "carrier_hz": 50000,
+      "section": "A_duty",
+      "f_group": 600,
+      "v_eff_mv": 1200
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "carrier_duty": 0.6,
+      "carrier_hz": 50000,
+      "section": "A_duty",
+      "f_group": 600,
+      "v_eff_mv": 1500
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 600,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "carrier_duty": 0.4,
+      "carrier_hz": 125000,
+      "section": "A_duty_125k",
+      "f_group": 600,
+      "v_eff_mv": 1000
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0
+    }
+  ]
+}

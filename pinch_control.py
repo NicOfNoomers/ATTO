@@ -354,6 +354,80 @@ class PinchController:
     def _goto_squeeze(self, counts: int):
         self._move_full((counts - self.squeeze()) / self.m)
 
+    # ---- manual control from the dashboard's pressure panel (4 Dec 2026) ----
+    # A Manual session with pressure.mode "pinch" called the syringe controller's API on this class and crashed
+    # ("no attribute manual_velocity"). Same signs as the syringe: + = push in = squeeze. Hand moves have no
+    # back-limit clamp (the operator watches the slider); forward hand moves keep the max_squeeze cap past touch
+    # once touch is known, unless 'No limits' (unlimited) is ticked. In fault, only backward moves are allowed.
+    def _manual_ok(self, direction: int):
+        if self.mode not in ("idle", "fault"):
+            raise RuntimeError("stop the pinch control (idle) before moving by hand")
+        if self.mode == "fault" and direction > 0:
+            raise RuntimeError(f"pinch control in fault ({self.fault_msg}): only backward (open) moves by hand")
+
+    def _manual_cap(self, counts: int, unlimited: bool) -> int:
+        if counts > 0 and self.touch is not None and not unlimited:
+            cap = self.touch + int(self.pc["max_squeeze_steps"]) * self.m
+            counts = min(counts, max(0, cap - self.squeeze()))
+        return counts
+
+    def idle(self):
+        with self.lock:
+            if self.mode != "fault":
+                self.mode = "idle"
+        try:
+            self.syr.stop()
+        except Exception:
+            pass
+
+    def manual_velocity(self, sps: float):
+        """Hold-to-move (v2 firmware): sps counts/s, + = squeeze, 0 = stop. The firmware stops by itself 2 s after
+        the last command. The over-limit fault still stops the motor (sampler)."""
+        if getattr(self.syr, "protocol", "") != "v2":
+            raise RuntimeError("hold-to-move needs the v2 firmware; use the jog buttons")
+        if not sps:
+            try:
+                self.syr.stop()
+            finally:
+                self._event("manual_stop", f"pos {self.syr.position()}, squeeze {self.squeeze_full():.2f} steps")
+            return
+        d = 1 if sps > 0 else -1
+        self._manual_ok(d)
+        if d > 0 and self.touch is not None and self._manual_cap(1, False) <= 0:
+            raise RuntimeError("at the squeeze cap past touch: hold-to-move forward refused")
+        self.syr.set_velocity(sps)
+
+    def jog(self, steps: int, unlimited: bool = False) -> bool:
+        """Move by `steps` motor counts (+ = squeeze). unlimited: no squeeze cap past touch."""
+        d = 1 if steps > 0 else -1
+        self._manual_ok(d)
+        n = self._manual_cap(int(steps), unlimited)
+        if n == 0:
+            raise RuntimeError("at the squeeze cap past touch (tick 'No limits' to move anyway)")
+        with self.mlock:
+            ok = self.syr.move(n, timeout_s=max(10.0, abs(n) / 300.0 + 5.0))
+        self.min_squeeze_seen = min(self.min_squeeze_seen, self.squeeze())
+        self._event("jog" + ("_unlimited" if unlimited else ""),
+                    f"{n} counts, ok {ok}, pos {self.syr.position()}, squeeze {self.squeeze_full():.2f} steps")
+        return ok
+
+    def reset_fault(self):
+        with self.lock:
+            if self.mode == "fault":
+                self.mode = "idle"
+                self.fault_msg = None
+        self._event("fault_reset", "")
+
+    def set_target(self, *a, **k):
+        raise RuntimeError("pressure targets are not available for the pinch head in a manual session "
+                           "(use a pinch_pq block)")
+
+    def release(self, *a, **k):
+        raise RuntimeError("release is not available for the pinch head: move back by hand (jog / hold-to-move)")
+
+    def set_position(self, *a, **k):
+        raise RuntimeError("set position is not available for the pinch head: the start position is the datum")
+
     def _p_mean(self, seconds: float) -> float:
         t_end = clock() + seconds
         vals = []

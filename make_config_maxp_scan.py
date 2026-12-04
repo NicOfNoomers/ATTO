@@ -20,6 +20,9 @@ usage:
       -> config_maxp_coarse.json (the first frequency repeated at the end)
   python make_config_maxp_scan.py --fine --center 1300[,600] [--span 200] [--step 20] [--v 2500] [--pump <id>]
       -> config_maxp_fine_<center>Hz.json (centres joined with _; each centre repeated at the end)
+  python make_config_maxp_scan.py --list --freqs 5,7,10,... [--v-list 600,2500] [--pump <id>] [--out <file>]
+      -> explicit frequencies, run once per voltage in --v-list order; each voltage repeats its first frequency at
+         its end (drift check). Added 2 Dec 2026 for the renata_review blocked-port sweep (log grid 5 Hz-2 kHz).
   common: [--address COM7 | host:5025 | ""] [--release-rate 30] [--release-floor 5]
 """
 import argparse
@@ -29,6 +32,10 @@ ap = argparse.ArgumentParser(description="Maximum-pressure frequency scan (dead-
 mode = ap.add_mutually_exclusive_group(required=True)
 mode.add_argument("--coarse", action="store_true")
 mode.add_argument("--fine", action="store_true")
+mode.add_argument("--list", action="store_true", help="explicit --freqs, once per voltage in --v-list")
+ap.add_argument("--freqs", default="", help="list: frequencies in Hz, comma separated, in run order")
+ap.add_argument("--v-list", default="", help="list: supply voltages in mV, comma separated (default: --v)")
+ap.add_argument("--out", default="", help="output file name (default: by mode)")
 ap.add_argument("--fmin", type=int, default=300)
 ap.add_argument("--fmax", type=int, default=2000)
 ap.add_argument("--step", type=int, default=None, help="Hz (default 100 coarse, 20 fine)")
@@ -55,7 +62,21 @@ def check_f(fs):
     return fs
 
 
-if args.coarse:
+V_LIST = [args.v]
+if args.list:
+    sweep = check_f([int(float(x)) for x in args.freqs.replace(";", ",").split(",") if x.strip()])
+    if not sweep:
+        raise SystemExit("--list needs --freqs")
+    if args.v_list:
+        V_LIST = [int(float(x)) for x in args.v_list.split(",") if x.strip()]
+    for v in V_LIST:
+        if not 0 < v <= 2500:
+            raise SystemExit("--v-list values must be between 1 and 2500 mV (the pump's limit)")
+    repeats = [sweep[0]]
+    name = "config_maxp_list.json"
+    what = (f"{len(sweep)} listed frequencies {min(sweep)}-{max(sweep)} Hz at "
+            f"{' then '.join(f'{v / 1000:.2f} V' for v in V_LIST)}, {sweep[0]} Hz repeated at the end of each voltage")
+elif args.coarse:
     step = args.step or 100
     if step <= 0 or args.fmax < args.fmin:
         raise SystemExit("--step must be > 0 and --fmax >= --fmin")
@@ -102,21 +123,24 @@ def release():
             "release_rate_mbar_s": args.release_rate, "release_floor_mbar": args.release_floor}
 
 
-tests = [{"type": "voltage", "voltage_mv": args.v, "while_waiting": "zero", "settle_s": 5,
-          "note": f"{args.v / 1000:.2f} V by the supply"}]
-for k, f in enumerate(FREQS, 1):
-    repeat = k > len(sweep)
-    tests += [release(),
-              {"type": "pressure", "target_mbar": "hold_position", "min_pull_room": MIN_PULL_ROOM},
-              {"type": "constant", "frequency_hz": int(f), "duration_s": DRIVE_S, "repeat": 1, "settle_ms": 0,
-               "section": "maxp_scan", "level_mv": args.v, "step": k, "check": repeat, "stop_above_mbar": STOP_MBAR},
-              zero(OFF_S), release(), zero(REST_S)]
+tests = []
+for v in V_LIST:
+    tests.append({"type": "voltage", "voltage_mv": v, "while_waiting": "zero", "settle_s": 5,
+                  "note": f"{v / 1000:.2f} V by the supply"})
+    for k, f in enumerate(FREQS, 1):
+        repeat = k > len(sweep)
+        tests += [release(),
+                  {"type": "pressure", "target_mbar": "hold_position", "min_pull_room": MIN_PULL_ROOM},
+                  {"type": "constant", "frequency_hz": int(f), "duration_s": DRIVE_S, "repeat": 1, "settle_ms": 0,
+                   "section": "maxp_scan", "level_mv": v, "step": k, "check": repeat, "stop_above_mbar": STOP_MBAR},
+                  zero(OFF_S), release(), zero(REST_S)]
 
-supply = {"mode": "rsd3305p", "channel": 1, "current_limit_ma": 60, "max_mv": 2500, "initial_mv": args.v,
+supply = {"mode": "rsd3305p", "channel": 1, "current_limit_ma": 60, "max_mv": 2500, "initial_mv": V_LIST[0],
           "tolerance_mv": 50, "step_timeout_s": 10, "off_on_exit": True, "eol": "LF"}
 if args.address:
     supply["address"] = args.address
-desc = (f"Maximum-pressure frequency scan (blocked outlet): {what}, at {args.v / 1000:.2f} V. Per frequency: gentle "
+desc = (f"Maximum-pressure frequency scan (blocked outlet): {what}"
+        + ("" if args.list else f", at {args.v / 1000:.2f} V") + ". Per frequency: gentle "
         f"release (pull only, {args.release_rate:g} mbar/s, stop at {args.release_floor:g} mbar), the syringe holds the "
         f"plunger still with the motor energised, {DRIVE_S:g} s drive (ended early at {STOP_MBAR:g} mbar = maximum >= "
         f"{STOP_MBAR:g}), {OFF_S:g} s at 0 Hz (leak decay), release, {REST_S:g} s at 0 Hz. Voltage by the RSD3305P, PPK2 "
@@ -130,7 +154,8 @@ cfg = {
     "break_seconds_between_tests": 0.0, "send_zero_on_exit": True,
     "require_pump_id": True,
     "tests": tests,
-    "meta": {"name": "Max-pressure scan " + ("coarse" if args.coarse else "fine"), "description": desc,
+    "meta": {"name": "Max-pressure scan " + ("list" if args.list else "coarse" if args.coarse else "fine"),
+             "description": desc, "v_list_mv": V_LIST,
              "operator": "", "pump_id": args.pump, "syringe_ml": 1.0, "syringe_on": "outlet", "pressure_channel": 1,
              "freqs_hz": FREQS, "repeats_hz": repeats},
     "serial": {"protocol": "freq_only"},
@@ -141,12 +166,13 @@ cfg = {
     "power": {"enabled": True, "backend": "ppk2", "port": "auto", "bin_ms": 10.0, "watch_ma": 57,
               "watch_hold_ms": 300, "raw_every_min": 10, "raw_length_s": 2.0, "post_run_tail_s": 10.0},
 }
+name = args.out or name
 with open(name, "w", encoding="utf-8") as fh:
     json.dump(cfg, fh, indent=2)
 
 # run length: release from a ~150 mbar plateau at the ramp, ~0.3 s for the no-op release before each hold
 rel_s = 150.0 / args.release_rate
 per = DRIVE_S + OFF_S + rel_s + REST_S + 0.3
-t = len(FREQS) * per + 6.0 + 10.0
-print(f"{name}: {len(sweep)} frequencies + {len(repeats)} repeat(s) = {len(FREQS)} steps, ~{per:.0f} s each, "
+t = len(V_LIST) * (len(FREQS) * per + 6.0) + 10.0
+print(f"{name}: {len(sweep)} frequencies + {len(repeats)} repeat(s) = {len(FREQS)} steps x {len(V_LIST)} voltage(s), ~{per:.0f} s each, "
       f"~{t / 60:.1f} min (+ ~1.5 min per syringe clear if asked); {FREQS[0]}..{max(FREQS)} Hz")
