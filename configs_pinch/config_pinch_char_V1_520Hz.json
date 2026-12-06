@@ -11,7 +11,7 @@
     "name": "Pinch PQ",
     "description": "PQ through the pinch-valve loop (motor squeezes the flex tube) at 520, 520, 520 Hz: touch search, open point, positions - steps past touch, closing sweep to 300 mbar or plateau (blocked outlet), targets - mbar; settle 5 s, measure 20 s per point. 2.50 V by the RSD3305P (COM7); PPK2 on; limit 330 mbar (and 95 % of the sensor range). Loop: pump -> flow -> pressure -> flex tube -> reservoir. Plunger off the tube and pump at 0 Hz at the start. Results: pinch_pq.csv, pinch/. Before the PQ: 2 priming rounds at 520 Hz, each followed by flow checks at [520] Hz (20 s each); primed = the last two rounds agree within ~3 %. After the PQ: flow checks at [520] Hz (post_check).",
     "operator": "",
-    "pump_id": "PINCH_CHAR_TBD",
+    "pump_id": "261203-1",
     "freqs_hz": [
       520,
       520,
@@ -52,7 +52,7 @@
       "back_limit_steps": 0.0,
       "back_limit_pos": null,
       "approach_steps": 0.0,
-      "max_search_steps": 800.0,
+      "max_search_steps": 100000.0,
       "max_squeeze_steps": 40.0
     }
   },
