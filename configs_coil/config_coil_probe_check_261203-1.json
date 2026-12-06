@@ -1,0 +1,109 @@
+{
+  "port": "COM3",
+  "baud": 115200,
+  "read_timeout_s": 0.2,
+  "start_time": null,
+  "end_time": null,
+  "break_seconds_between_tests": 0.0,
+  "send_zero_on_exit": true,
+  "require_pump_id": true,
+  "meta": {
+    "name": "Coil probe check",
+    "pump_id": "261203-1",
+    "description": "Coil-current probe acceptance check (volt_pressure_analysis, 6 Dec 2026): 0 Hz 10 s (probe zero), 10 Hz 10 s (L/R rise and plateau per half period), 100 Hz 30 s (acceptance), 500 Hz 20 s, 0 Hz 10 s, 2.5 V by the RSD3305P, PPK2 trip 57 mA. The probe (spare XIAO, COM9, 1.1 ohm shunt in a coil lead) captures in parallel with coil_probe_capture.py; each capture carries t_host for alignment."
+  },
+  "serial": {
+    "protocol": "freq_only"
+  },
+  "protocol": "freq_only",
+  "flow_sensor": {
+    "backend": "fluigent",
+    "channel": 0,
+    "sample_rate_hz": 25.0
+  },
+  "supply": {
+    "mode": "rsd3305p",
+    "channel": 1,
+    "current_limit_ma": 60,
+    "max_mv": 2500,
+    "initial_mv": 2500,
+    "tolerance_mv": 50,
+    "step_timeout_s": 10,
+    "off_on_exit": true,
+    "eol": "LF",
+    "address": "COM7"
+  },
+  "power": {
+    "enabled": true,
+    "backend": "ppk2",
+    "port": "auto",
+    "bin_ms": 10.0,
+    "watch_ma": 57,
+    "watch_hold_ms": 300,
+    "raw_every_min": 10,
+    "raw_length_s": 2.0,
+    "post_run_tail_s": 10.0
+  },
+  "tests": [
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 10.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "voltage",
+      "voltage_mv": 2500,
+      "while_waiting": "zero",
+      "settle_s": 5,
+      "note": "2.50 V by the supply"
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 10.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "section": "probe_zero"
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 10,
+      "duration_s": 10.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "section": "coil_check",
+      "check_hz": 10
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 100,
+      "duration_s": 30.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "section": "coil_check",
+      "check_hz": 100
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 500,
+      "duration_s": 20.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "level_mv": 2500,
+      "section": "coil_check",
+      "check_hz": 500
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 10.0,
+      "repeat": 1,
+      "settle_ms": 0,
+      "section": "probe_zero"
+    }
+  ]
+}
