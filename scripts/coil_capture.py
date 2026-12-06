@@ -3,7 +3,10 @@
 Each capture: N samples of the differential shunt voltage at the measured rate (~100-200 kS/s), saved as
 <out>/cap_<k>.bin (int16 LE counts) plus a row in <out>/captures.csv with the PC wall time (sync with a run via
 meta.json 'created' + merged.csv t_s; see scripts/coil_fold.py) and quick numbers (mean, p-p in mA, clipping).
-counts -> mA: count x (1000 mV / gain) / 2048 / R_shunt.
+counts -> mA: count x (1000 mV / gain) / 4096 / R_shunt (bench check vs the PPK2, 6 Dec 2026: the differential
+12-bit result spans half the range first assumed; v1 used / 2048 and read 2x high). Firmware v1.2 defaults to
+SAMPLEN 32 (SAMPLEN 1 over-read with the gain stage). Offset about -2 mV: subtract it from 0 Hz captures
+(coil_fold.py does).
 
 The pump driver is a XIAO too (same USB IDs) on COM3: this script refuses COM3 and checks the '?' reply
 ("COIL_SENSE_XIAO") before capturing.
@@ -39,7 +42,9 @@ if not a.check and not a.out:
     raise SystemExit("--out <dir> is needed (or --check)")
 
 
-def readline(s, timeout=3.0):
+def readline(s, timeout=3.0, skip_announce=False):
+    """One reply line. skip_announce: drop v1.2's once-a-second identity announcements, which can still arrive
+    just after the port opens (until the probe has received a byte)."""
     t_end = time.time() + timeout
     line = b""
     while time.time() < t_end:
@@ -47,7 +52,11 @@ def readline(s, timeout=3.0):
         if ch:
             line += ch
             if ch == b"\n":
-                return line.decode("ascii", "replace").strip()
+                txt = line.decode("ascii", "replace").strip()
+                if skip_announce and txt.startswith("COIL_SENSE_XIAO"):
+                    line = b""
+                    continue
+                return txt
     return line.decode("ascii", "replace").strip()
 
 
@@ -58,12 +67,14 @@ s.write(b"?")
 ident = readline(s)
 if "COIL_SENSE_XIAO" not in ident:
     raise SystemExit(f"{a.port} did not answer as the coil probe: {ident!r}")
+time.sleep(0.3)
+s.reset_input_buffer()                       # a late announcement or the '?' echo must not be read as a reply
 for cmd, want in ((f"g{a.gain}\n", "OK gain"), (f"n{a.n}\n", "OK n")):
     s.write(cmd.encode())
-    r = readline(s)
+    r = readline(s, skip_announce=True)
     if not r.startswith(want):
         raise SystemExit(f"{cmd.strip()} -> {r!r}")
-lsb_ma = 1000.0 / a.gain / 2048.0 / a.rshunt
+lsb_ma = 1000.0 / a.gain / 4096.0 / a.rshunt
 print(f"probe: {ident}; gain {a.gain} -> {lsb_ma * 1000:.1f} uA per count, full scale +-{2048 * lsb_ma:.0f} mA")
 
 
