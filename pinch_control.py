@@ -471,9 +471,17 @@ class PinchController:
                         break                          # capped or refused: no progress
                     p = self._p_mean(float(pc["touch_settle_s"]))
                     if p - p_a >= float(pc["touch_mbar"]):
+                        # r7 (7 Dec): one 0.4 s transient (a pump pulse or bubble, 7.8 mbar at squeeze 136, gone on
+                        # the next sample) was taken as the touch. Confirm like the fine search (2 hits): re-read
+                        # without moving; a rise that does not persist is logged and the approach goes on.
+                        p2 = self._p_mean(max(0.4, float(pc["touch_settle_s"])))
+                        if p2 - p_a < float(pc["touch_mbar"]):
+                            self._event("approach_transient", f"{p:.1f} mbar at squeeze {self.squeeze() / self.m:.1f}, "
+                                                              f"gone on the re-read ({p2:.1f}); baseline {p_a:.1f}")
+                            continue
                         self.touch = before
-                        self._event("touch", f"at squeeze {self.touch / self.m:.1f} full steps (approach chunk); "
-                                             f"baseline {p_a:.1f} mbar, now {p:.1f} mbar")
+                        self._event("touch", f"at squeeze {self.touch / self.m:.1f} full steps (approach chunk, "
+                                             f"confirmed); baseline {p_a:.1f} mbar, now {p:.1f} then {p2:.1f} mbar")
                         self.mode = "idle"
                         return self.touch / self.m
                 if stopped():

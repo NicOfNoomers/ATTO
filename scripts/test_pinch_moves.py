@@ -82,4 +82,23 @@ stop_at = time.time() + 0.5
 t = c.find_touch(lambda: time.time() > stop_at)
 print(f"5) stopped approach: returns {t}; events {[e['event'] for e in c.events]}")
 assert t is None and any(e["event"] == "search_stopped" for e in c.events)
+# 6) r7: a single transient during the approach is NOT a touch (confirmation re-read)
+c, syr = make(touch_full=300)
+spike = {"at": 128 * M, "done": False}
+real = syr.pressure
+
+
+def p_with_spike():
+    sq = syr.start - syr.position()
+    if not spike["done"] and sq >= spike["at"]:
+        spike["done"] = True
+        return 7.8                                # one reading only, like the r7 blip
+    return real()
+
+
+c._p_mean = lambda s: p_with_spike()
+t = c.find_touch(lambda: False)
+ev = [e["event"] for e in c.events]
+print(f"6) transient at 128, real touch at 300: touch {t}; events {ev}")
+assert t is not None and 292 <= t <= 308 and "approach_transient" in ev
 print("ALL PASS")
