@@ -322,15 +322,15 @@ class PinchController:
             raise RuntimeError(f"pinch control in fault: {self.fault_msg}")
 
     def _move_full(self, n_full: float) -> int:
-        """Relative move in full steps (+ = squeeze), capped at max_squeeze_steps past touch. Returns counts moved."""
+        """Relative move in full steps (+ = squeeze), capped at max_squeeze_steps past touch, never behind the back
+        limit. Returns counts moved.
+
+        7 Dec 2026 (r6): the back-limit clamp was computed once, BEFORE the motor lock. A teardown go_open() in
+        another thread computed its own move while the run thread's return was still running; both executed and the
+        plunger went 1334 full steps behind the back limit. Now the whole move holds the lock and every chunk is
+        clamped against the live position, so concurrent moves can never pass the floor or the cap."""
         self._check()
         n = int(round(n_full * self.m))
-        if n < 0:                                      # never behind the back limit (start position)
-            allowed = max(0, self.squeeze() - self.back_limit)   # how far back we may still go (>= 0)
-            n = max(n, -allowed)                       # a backward request can only shrink, never turn forward
-        if n > 0 and self.touch is not None:
-            cap = self.touch + int(self.pc["max_squeeze_steps"]) * self.m
-            n = min(n, cap - self.squeeze())
         if n == 0:
             return 0
         # 23 Nov: the v1 driver waits at most min(timeout, 3 ms/count + 1 s) for DONE and cannot stop a move,
@@ -343,6 +343,13 @@ class PinchController:
                 if self.mode == "fault" and n > 0:
                     break
                 c = max(-chunk, min(chunk, n - done))
+                if c < 0:                              # never behind the back limit, on the LIVE position
+                    c = max(c, -max(0, self.squeeze() - self.back_limit))
+                elif self.touch is not None:           # never past the squeeze cap
+                    cap = self.touch + int(self.pc["max_squeeze_steps"]) * self.m
+                    c = min(c, cap - self.squeeze())
+                if c == 0:
+                    break
                 ok = self.syr.move(c, timeout_s=0.004 * abs(c) + 2.0)
                 if not ok:
                     self._event("move_failed", f"chunk {c} counts after {done} of {n}")
@@ -352,7 +359,8 @@ class PinchController:
         return done
 
     def _goto_squeeze(self, counts: int):
-        self._move_full((counts - self.squeeze()) / self.m)
+        with self.mlock:                               # target -> delta on the live position (7 Dec r6)
+            self._move_full((counts - self.squeeze()) / self.m)
 
     # ---- manual control from the dashboard's pressure panel (4 Dec 2026) ----
     # A Manual session with pressure.mode "pinch" called the syringe controller's API on this class and crashed
@@ -448,8 +456,30 @@ class PinchController:
         if appr > 0:
             goal = self.back_limit + int(round(appr * self.m))      # squeeze counts
             if self.squeeze() < goal:
-                self._event("approach", f"to {appr:g} full steps from the back limit")
-                self._goto_squeeze(goal)
+                # 7 Dec 2026 (r6): the approach was one blind move. The slider stays where the plunger left it (no
+                # return spring), so touch moved to ~80 steps while the approach drove on to 1650 against a closed
+                # tube (dead-head 108 mbar) and the motor lost steps at the stop. Now: chunks, and the first pressure
+                # rise ends the approach and IS the touch (resolution = approach_chunk_steps).
+                step = max(1, int(pc.get("approach_chunk_steps", 8)))
+                self._event("approach", f"to {appr:g} full steps from the back limit, {step}-step chunks, "
+                                        f"stops at a {pc['touch_mbar']:g} mbar rise")
+                p_a = self._p_mean(1.0)
+                while self.squeeze() < goal and not stopped():
+                    before = self.squeeze()
+                    self._move_full(min(step * self.m, goal - before) / self.m)
+                    if self.squeeze() == before:
+                        break                          # capped or refused: no progress
+                    p = self._p_mean(float(pc["touch_settle_s"]))
+                    if p - p_a >= float(pc["touch_mbar"]):
+                        self.touch = before
+                        self._event("touch", f"at squeeze {self.touch / self.m:.1f} full steps (approach chunk); "
+                                             f"baseline {p_a:.1f} mbar, now {p:.1f} mbar")
+                        self.mode = "idle"
+                        return self.touch / self.m
+                if stopped():
+                    self._event("search_stopped", f"during the approach at squeeze {self.squeeze() / self.m:.1f}")
+                    self.mode = "idle"
+                    return None
         time.sleep(1.0)
         p0 = self._p_mean(1.5)
         hits, moved = 0, 0
@@ -465,7 +495,8 @@ class PinchController:
                 self.mode = "idle"
                 return self.touch / self.m
         # NM 23 Nov: no touch -> go back to where the search started (never behind the back limit)
-        self._event("touch_not_found", f"{moved} full steps searched, baseline {p0:.1f} mbar; back to the start")
+        self._event("search_stopped" if stopped() else "touch_not_found",
+                    f"{moved} full steps searched, baseline {p0:.1f} mbar; back to the start")
         try:
             self._goto_squeeze(max(self.back_limit, 0))
         except Exception as e:  # noqa: BLE001
