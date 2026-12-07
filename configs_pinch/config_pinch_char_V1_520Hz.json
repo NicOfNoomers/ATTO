@@ -9,7 +9,7 @@
   "require_pump_id": true,
   "meta": {
     "name": "Pinch PQ",
-    "description": "PQ through the pinch-valve loop (motor squeezes the flex tube) at 520, 520, 520 Hz: touch search, open point, positions - steps past touch, closing sweep to 300 mbar or plateau (blocked outlet), targets - mbar; settle 5 s, measure 20 s per point. 2.50 V by the RSD3305P (COM7); PPK2 on; limit 330 mbar (and 95 % of the sensor range). Loop: pump -> flow -> pressure -> flex tube -> reservoir. Plunger off the tube and pump at 0 Hz at the start. Results: pinch_pq.csv, pinch/. Before the PQ: 2 priming rounds at 520 Hz, each followed by flow checks at [520] Hz (20 s each); primed = the last two rounds agree within ~3 %. After the PQ: flow checks at [520] Hz (post_check). | 7 Dec (NM: 'make ur steps bigger and take into consideration the sticking effect'): approach 1650 full steps from the absolute back limit -9 (r5 touch at 1736), touch_step 4, open_back_steps 150 (r5: 10 steps back left the tube shut).",
+    "description": "PQ through the pinch-valve loop (motor squeezes the flex tube) at 520, 520, 520 Hz: touch search, open point, positions - steps past touch, closing sweep to 300 mbar or plateau (blocked outlet), targets - mbar; settle 5 s, measure 20 s per point. 2.50 V by the RSD3305P (COM7); PPK2 on; limit 330 mbar (and 95 % of the sensor range). Loop: pump -> flow -> pressure -> flex tube -> reservoir. Plunger off the tube and pump at 0 Hz at the start. Results: pinch_pq.csv, pinch/. Before the PQ: 2 priming rounds at 520 Hz, each followed by flow checks at [520] Hz (20 s each); primed = the last two rounds agree within ~3 %. After the PQ: flow checks at [520] Hz (post_check).",
     "operator": "",
     "pump_id": "261203-1",
     "freqs_hz": [
@@ -54,6 +54,11 @@
       "approach_steps": 1650.0,
       "max_search_steps": 100000.0,
       "max_squeeze_steps": 40.0,
+      "move_sps": 450,
+      "near_tube_sps": 300,
+      "open_flow_frac": 0.9,
+      "open_margin_steps": 20.0,
+      "close_flow_frac": 0.05,
       "touch_step": 4,
       "open_back_steps": 150
     }
