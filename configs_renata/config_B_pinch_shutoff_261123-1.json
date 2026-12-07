@@ -9,7 +9,7 @@
   "require_pump_id": true,
   "meta": {
     "name": "B on the pinch: shut-off fine sweep (261123-1)",
-    "description": "renata_review B on the pinch set-up: 60 s prime -> fast scan -> pinch PQ at 300-800 Hz every 50 Hz plus 1000, 1300: open flow (Q0, median), fine 1/8 closing sweep from +5 past touch (the curve through closure), closed point 8 s kept closed (shut-off pressure). Cap 12 past touch (rev B, set on 261203-1; check n_close here). Pressure limit 327.5 mbar: maxima above are lower bounds (NM 7 Dec).",
+    "description": "renata_review B on the pinch set-up: 60 s prime at the pump's own peak (550 Hz, short-line scan r2; never prime_plus) -> fast scan -> pinch PQ at 300-800 Hz every 50 Hz plus 1000, 1300: open flow (Q0, median), fine 1/8 closing sweep from +5 past touch (the curve through closure), closed point 8 s kept closed (shut-off pressure). Cap 12 past touch (rev B, set on 261203-1; check n_close here). Pressure limit 327.5 mbar: maxima above are lower bounds (NM 7 Dec).",
     "operator": "",
     "pump_id": "261123-1",
     "freqs_hz": [
@@ -113,63 +113,12 @@
     },
     {
       "type": "constant",
-      "frequency_hz": 1300,
-      "duration_s": 10.0,
+      "frequency_hz": 550,
+      "duration_s": 60.0,
       "repeat": 1,
       "settle_ms": 0,
       "level_mv": 2500,
-      "section": "prime1",
-      "rep": 1
-    },
-    {
-      "type": "constant",
-      "frequency_hz": 1600,
-      "duration_s": 10.0,
-      "repeat": 1,
-      "settle_ms": 0,
-      "level_mv": 2500,
-      "section": "prime1",
-      "rep": 1
-    },
-    {
-      "type": "constant",
-      "frequency_hz": 2000,
-      "duration_s": 10.0,
-      "repeat": 1,
-      "settle_ms": 0,
-      "level_mv": 2500,
-      "section": "prime1",
-      "rep": 1
-    },
-    {
-      "type": "constant",
-      "frequency_hz": 1300,
-      "duration_s": 10.0,
-      "repeat": 1,
-      "settle_ms": 0,
-      "level_mv": 2500,
-      "section": "prime1",
-      "rep": 2
-    },
-    {
-      "type": "constant",
-      "frequency_hz": 1600,
-      "duration_s": 10.0,
-      "repeat": 1,
-      "settle_ms": 0,
-      "level_mv": 2500,
-      "section": "prime1",
-      "rep": 2
-    },
-    {
-      "type": "constant",
-      "frequency_hz": 2000,
-      "duration_s": 10.0,
-      "repeat": 1,
-      "settle_ms": 0,
-      "level_mv": 2500,
-      "section": "prime1",
-      "rep": 2
+      "section": "prime"
     },
     {
       "type": "constant",
