@@ -930,7 +930,7 @@ class PinchController:
             self.mode = "hold"
         return "timeout"
 
-    def close_until(self, stop_mbar: float, step_full: float = 1.0,
+    def close_until(self, stop_mbar: float, step_full: Optional[float] = None,
                     stopped: Callable[[], bool] = lambda: False) -> Tuple[float, str]:
         """Squeeze step by step until stop_mbar, a plateau (fully closed: the blocked-outlet pressure) or the cap;
         records the map (steps past touch, mbar) that hold() uses. A plateau only counts once the pressure has
@@ -941,6 +941,19 @@ class PinchController:
         stay as backstops. The flow per point goes to qmap (steps past touch, mbar, uL/min). Near the tube each
         forward chunk is checked for a stall (_stall_step); a repeated stall ends the sweep (suspected_stall)."""
         pc = self.pc
+        # 7 Dec 2026 (r11, rev B head): the tube closes within ONE full step (+7 -> +8: flow 123 -> 0, 6 -> 140 mbar),
+        # so 1-step sweeps jump the pressure. Coarse steps (close_step_full, default 1) until the fine zone, then
+        # close_fine_step_full (e.g. 1/8). The fine zone starts at close_fine_after_touch_steps past touch, at a rise
+        # of close_fine_from_mbar above the sweep's start, or 3 steps before this run's last closure, whichever comes
+        # first. Without the keys the sweep behaves as before.
+        base_step = float(pc.get("close_step_full", 1.0)) if step_full is None else float(step_full)
+        fine_step = float(pc.get("close_fine_step_full") or 0.0)
+        fine_rise = float(pc.get("close_fine_from_mbar") or 0.0)
+        fine_after = pc.get("close_fine_after_touch_steps")
+        fine_after = None if fine_after in (None, "") else float(fine_after)
+        n_last = getattr(self, "n_close_last", None)
+        if fine_step > 0 and n_last is not None:
+            fine_after = (n_last - 3.0) if fine_after is None else min(fine_after, n_last - 3.0)
         stop_mbar = min(stop_mbar, self.p_max - 5.0)
         self.mode = "closing"
         self.pmap = []
@@ -979,6 +992,8 @@ class PinchController:
             if fr is not None and fr <= cfrac:
                 self._event("closed_by_flow", f"flow {q:.1f} uL/min = {100 * fr:.1f} % of Q0 {q0:.1f} at {p:.1f} mbar, "
                                               f"{'?' if pt is None else '%.2f' % pt} full steps past touch")
+                if pt is not None:
+                    self.n_close_last = pt                 # the next sweep's fine zone starts 3 steps before this
                 self.mode = "position"
                 return p, "closed_by_flow"
             if p >= stop_mbar:
@@ -1001,7 +1016,12 @@ class PinchController:
             if p >= guard:
                 self.mode = "position"
                 return p, "stop"
-            smax = 0.25 if (g is None and p > 0.5 * guard) else step_full
+            step_now = base_step
+            in_fine = fine_step > 0 and ((fine_after is not None and pt is not None and pt >= fine_after)
+                                         or (fine_rise > 0 and p - p_first >= fine_rise))
+            if in_fine:
+                step_now = min(step_now, fine_step)
+            smax = min(step_now, 0.25) if (g is None and p > 0.5 * guard) else step_now
             moved = self._move_full(self._adaptive_step(p, guard, g, smax, self.g_ratio))
             if moved == 0:
                 self.mode = "position"

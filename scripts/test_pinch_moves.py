@@ -290,4 +290,38 @@ print(f"13d) persistent stall: {why} at {p:.1f} mbar, flow {syr.flow():.0f}; con
 assert why == "suspected_stall" and {"suspected_stall", "stall_stop"} <= set(ev(c)) and c.squeeze() == syr.phys()
 c.go_open()
 assert syr.flow() >= 0.9 * Q0
+# 14) r11 (7 Dec): the rev B tube closes within ONE full step (+7 -> +8). Coarse 1-step sweeps catch at most one
+#     point in the transition; with close_fine_step_full 1/8 from close_fine_after_touch_steps 5 the map resolves it.
+def steep(syr, touch_full=80, a=7.0, b=8.0, pmax=140.0):
+    def pressure():
+        past = (syr.phys() - touch_full * M) / M
+        if past <= a:
+            return 0.5
+        return min(pmax, 0.5 + (pmax - 0.5) * (past - a) / (b - a))
+
+    def flow():
+        return Q0 * max(0.0, 1.0 - (pressure() - 0.5) / (pmax - 0.5))
+    return pressure, flow
+
+
+def sweep14(**keys):
+    c, syr = make(touch_full=80, flow=True, **keys)
+    pr, fl = steep(syr)
+    syr.pressure, syr.flow = pr, fl
+    c.read_sensor = lambda: (True, pr())
+    c._p_mean = lambda s: pr()
+    c.read_flow = lambda: (True, fl())
+    closed_state(c, syr, 80)
+    syr.pos = c.start_pos - 70 * M                # 10 steps before the tube
+    p, why = c.close_until(300)
+    mid = [round(pt, 3) for pt, pv in c.pmap if 10.0 < pv < 130.0]
+    return c, why, mid
+
+
+c14a, why_a, mid_a = sweep14()
+c14b, why_b, mid_b = sweep14(close_fine_step_full=0.125, close_fine_after_touch_steps=5)
+print(f"14) one-step closure: coarse {why_a}, {len(mid_a)} points inside the transition; "
+      f"fine 1/8 from +5: {why_b}, {len(mid_b)} points {mid_b}; n_close_last {c14b.n_close_last:.3f}")
+assert why_a == "closed_by_flow" and why_b == "closed_by_flow"
+assert len(mid_a) <= 1 and len(mid_b) >= 4 and 7.0 < c14b.n_close_last <= 8.0
 print("ALL PASS")
