@@ -3217,7 +3217,9 @@ class PumpTestRunner(LiveSessionBase):
             return {"flow_mean": float("nan"), "flow_sd": float("nan"), "flow_n": 0}
         m = sum(vals) / n
         sd = math.sqrt(sum((x - m) ** 2 for x in vals) / (n - 1)) if n > 1 else float("nan")
-        return {"flow_mean": m, "flow_sd": sd, "flow_n": n}
+        srt = sorted(vals)
+        med = srt[n // 2] if n % 2 else 0.5 * (srt[n // 2 - 1] + srt[n // 2])
+        return {"flow_mean": m, "flow_sd": sd, "flow_n": n, "flow_median": med}
 
     def _exec_pinch(self, test, log_event, status_prefix: str = ""):
         """{'type': 'pinch', 'action': 'find_touch' (optional 'frequency_hz', 'spin_up_s') | 'open' |
@@ -3293,8 +3295,9 @@ class PumpTestRunner(LiveSessionBase):
             st = ctl.window_stats(t_a - self.t0, t_b - self.t0)
             fl = self._window_flow_stats(t_a, t_b)
             if kind == "open" and fl["flow_n"] and hasattr(ctl, "set_q0"):
-                # 7 Dec 2026: Q0 for the flow-based open/close at this frequency = the open point's mean flow
-                ctl.set_q0(fl["flow_mean"], hz, "open point")
+                # 7 Dec 2026: Q0 for the flow-based open/close at this frequency = the open point's MEDIAN flow
+                # (pq_maxp 1300 Hz: a transient made the mean 285 against ~126 at the sweep start)
+                ctl.set_q0(fl.get("flow_median", fl["flow_mean"]), hz, "open point (median)")
             npoint[0] += 1
             pt = ctl.past_touch_full()
             row = {"point": npoint[0], "frequency_hz": hz, "kind": kind,

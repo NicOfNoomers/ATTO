@@ -1007,6 +1007,15 @@ class PinchController:
         if self.read_flow is not None and (self.touch is None or (self.past_touch_full() or 0.0) <= 0):
             self._take_q0("start of the closing sweep")
         q0 = self._q0_valid()
+        # 7 Dec 2026 (pq_maxp 1300 Hz: Q0 285 at the open point, ~126 at the sweep start): an inflated Q0 makes the
+        # open threshold unreachable and the closure threshold loose. Cross-check: if Q0 exceeds 1.5 x the flow measured
+        # now (the tube still open, before the touch zone), replace it with the measured flow.
+        if q0 is not None and (self.past_touch_full() or -1.0) < float(pc.get("close_fine_after_touch_steps") or 5.0):
+            q_now = self._q_mean(max(0.5, float(pc["flow_window_s"])))
+            if q_now is not None and q_now > 0.2 * q0 and q0 > 1.5 * q_now:
+                self._event("q0_corrected", f"Q0 {q0:.1f} -> {q_now:.1f} uL/min (flow at the sweep start)")
+                self.set_q0(q_now, self.q0_hz, "sweep start (correction)")
+                q0 = self._q0_valid()
         cfrac, win = float(pc["close_flow_frac"]), float(pc["flow_window_s"])
         last = None        # (p, flow fraction, full steps moved) of the last forward chunk, for the stall check
         rate = None        # (mbar, flow fraction) per full step of the last chunk that changed P or the flow

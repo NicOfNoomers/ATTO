@@ -367,4 +367,13 @@ print(f"15) relaxing tube, 8 s closed point: reclose on -> mean flow {q_on:.1f} 
       f"{n_on} re-squeezes; off -> mean flow {q_off:.1f} ({100 * q_off / Q0:.1f} %)")
 assert w_on == "closed_by_flow" and q_on <= 0.05 * Q0 and n_on >= 1 and "reclose" in e_on
 assert q_off > 2 * 0.05 * Q0 and n_off == 0
+
+# 16) pq_maxp (7 Dec): an inflated Q0 (285 vs ~120 at the sweep start) is corrected at the start of the sweep
+c, syr = make(touch_full=80, flow=True, close_fine_step_full=0.125, close_fine_after_touch_steps=5)
+closed_state(c, syr, 80)
+c.set_q0(285.0, src="test inflated")
+syr.pos = c.start_pos - 60 * M
+p16, why16 = c.close_until(300)
+print(f"16) inflated Q0 285: corrected to {c.q0:.1f}; {why16}; events {[e for e in ev(c) if 'q0' in e]}")
+assert "q0_corrected" in ev(c) and abs(c.q0 - Q0) < 5 and why16 == "closed_by_flow"
 print("ALL PASS")
