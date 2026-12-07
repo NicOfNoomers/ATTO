@@ -930,6 +930,50 @@ class PinchController:
             self.mode = "hold"
         return "timeout"
 
+    # ---- keep the tube closed while the closed point is measured (7 Dec 2026, pq_fine run) ----
+    # The silicone tube relaxes after the closing sweep: at 700 and 1000 Hz the flow came back to 12 % and 27 % of Q0
+    # during the 8 s closed measurement, and the mean pressure fell (104 -> 88, 67 -> 42 mbar). With
+    # closed_hold_reclose on, a background loop re-squeezes reclose_step_full (default the fine closure step, else
+    # 1/8) whenever the flow rises above close_flow_frac x Q0, within the squeeze cap. Each re-squeeze is logged.
+    def hold_closed_start(self):
+        if not bool(self.pc.get("closed_hold_reclose", False)) or self.read_flow is None or self._q0_valid() is None:
+            return
+        self._reclose_stop = threading.Event()
+        self._reclose_n = 0
+        step = float(self.pc.get("reclose_step_full") or self.pc.get("close_fine_step_full") or 0.125)
+
+        def loop():
+            q0 = self._q0_valid()
+            thr = float(self.pc["close_flow_frac"]) * q0
+            while not self._reclose_stop.wait(0.5):
+                if self.mode == "fault" or q0 is None:
+                    return
+                q = self._q_mean(0.4)
+                if q is None or q <= thr:
+                    continue
+                before = self.squeeze()
+                self._move_full(step)
+                if self.squeeze() == before:
+                    self._event("reclose_at_cap", f"flow {q:.1f} uL/min = {100 * q / q0:.1f} % of Q0, at the cap")
+                    return
+                self._reclose_n += 1
+                self._event("reclose", f"flow {q:.1f} uL/min = {100 * q / q0:.1f} % of Q0 at {self.p_1s:.1f} mbar: "
+                                       f"+{step:g} step -> {self.past_touch_full():.3f} past touch")
+
+        self._reclose_thread = threading.Thread(target=loop, name="pinch-reclose", daemon=True)
+        self._reclose_thread.start()
+
+    def hold_closed_stop(self) -> int:
+        ev_ = getattr(self, "_reclose_stop", None)
+        if ev_ is None:
+            return 0
+        ev_.set()
+        t = getattr(self, "_reclose_thread", None)
+        if t is not None:
+            t.join(timeout=5.0)
+        self._reclose_stop = None
+        return int(getattr(self, "_reclose_n", 0))
+
     def close_until(self, stop_mbar: float, step_full: Optional[float] = None,
                     stopped: Callable[[], bool] = lambda: False) -> Tuple[float, str]:
         """Squeeze step by step until stop_mbar, a plateau (fully closed: the blocked-outlet pressure) or the cap;

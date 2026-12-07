@@ -324,4 +324,47 @@ print(f"14) one-step closure: coarse {why_a}, {len(mid_a)} points inside the tra
       f"fine 1/8 from +5: {why_b}, {len(mid_b)} points {mid_b}; n_close_last {c14b.n_close_last:.3f}")
 assert why_a == "closed_by_flow" and why_b == "closed_by_flow"
 assert len(mid_a) <= 1 and len(mid_b) >= 4 and 7.0 < c14b.n_close_last <= 8.0
+
+
+# 15) pq_fine (7 Dec): the tube relaxes open during the closed point. With closed_hold_reclose the controller
+#     re-squeezes in fine steps (within the cap) and the flow stays <= 5 % of Q0; without it the tube drifts open.
+def relax15(reclose):
+    keys = dict(close_fine_step_full=0.125, close_fine_after_touch_steps=5, max_squeeze_steps=12)
+    if reclose:
+        keys["closed_hold_reclose"] = True
+    c, syr = make(touch_full=80, flow=True, **keys)
+    pr, fl = steep(syr)
+    syr.pressure, syr.flow = pr, fl
+    c.read_sensor = lambda: (True, pr())
+    c._p_mean = lambda s: pr()
+    c.read_flow = lambda: (True, fl())
+    closed_state(c, syr, 80)
+    syr.pos = c.start_pos - 70 * M
+    p, why = c.close_until(300)
+    stop = threading.Event()
+
+    def relax():                                  # the tube pushes the slider back 1 count (1/16 step) per second
+        while not stop.wait(1.0):                 # (rig: 12-27 % flow back over 8 s, well under 1/8 step)
+            with syr.lock:
+                syr.lost += 1
+    t = threading.Thread(target=relax, daemon=True)
+    t.start()
+    c.hold_closed_start()
+    qs = []
+    t_end = time.time() + 8.0                     # an 8 s closed point, as in the PQ config
+    while time.time() < t_end:
+        qs.append(fl())
+        time.sleep(0.1)
+    n = c.hold_closed_stop()
+    stop.set()
+    t.join()
+    return why, sum(qs) / len(qs), n, [e["event"] for e in c.events if e["event"].startswith("reclose")]
+
+
+w_on, q_on, n_on, e_on = relax15(True)
+w_off, q_off, n_off, _ = relax15(False)
+print(f"15) relaxing tube, 8 s closed point: reclose on -> mean flow {q_on:.1f} uL/min ({100 * q_on / Q0:.1f} % of Q0), "
+      f"{n_on} re-squeezes; off -> mean flow {q_off:.1f} ({100 * q_off / Q0:.1f} %)")
+assert w_on == "closed_by_flow" and q_on <= 0.05 * Q0 and n_on >= 1 and "reclose" in e_on
+assert q_off > 2 * 0.05 * Q0 and n_off == 0
 print("ALL PASS")

@@ -3344,7 +3344,16 @@ class PumpTestRunner(LiveSessionBase):
                     p, why = ctl.close_until(safe_float(test.get("max_stop_mbar", ctl.p_max - 5.0), ctl.p_max - 5.0),
                                              1.0, stopped)
                     if test.get("close_max", True):
-                        measure(hz, "closed", None, why)
+                        # 7 Dec 2026: the tube relaxes open during the closed measurement; with closed_hold_reclose
+                        # the controller re-squeezes (fine steps, within the cap) while it is measured
+                        if why == "closed_by_flow":
+                            ctl.hold_closed_start()
+                        try:
+                            measure(hz, "closed", None, why)
+                        finally:
+                            n_re = ctl.hold_closed_stop()
+                            if n_re:
+                                ctl.note("closed_hold", f"{hz:g} Hz: {n_re} re-squeeze(s) during the closed point")
                     ctl.go_open()
                 for tgt in targets:
                     if stopped():
