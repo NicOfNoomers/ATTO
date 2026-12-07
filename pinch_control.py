@@ -30,6 +30,20 @@ PinchController:
     blocked-outlet pressure), or the cap.
 PinchPlant: simulated loop for tests (pump Q0(f) x (1 - P / Pmax(f)), slit resistance ~ 1/gap^3,
 compliance lag, slow tube relaxation, sensor noise), usable with pressure_control.DummySyringe.
+
+7 Dec 2026, feedback moves (NM: "the control must not rely on step counts"). The motor lost steps in runs because
+pressure_control set 1500 counts/s for every move (standalone moves at 450 and 300 never lost one). Now:
+  - every pinch move runs at pinch.move_sps (450), near the tube at near_tube_sps (300); HOLD 1 while the pinch runs;
+  - with a flow reader (read_flow, uL/min) and Q0 (the open-tube flow at the current pump frequency: taken at the
+    search baseline, at the open point by the runner, or at the start of a closing sweep):
+      open  = retract in chunks until the flow is back to open_flow_frac x Q0, then open_margin_steps more;
+      close = close_until also stops at close_flow_frac x Q0 (closed_by_flow);
+      the return after a search or a stop is the same flow-based open (not a goto(0) by count);
+    without a flow reader or a valid Q0 (pump off, other frequency) the count-based moves remain, but an open never
+    moves forward;
+  - stall check in close_until near the tube: a forward chunk that changes neither P nor Q while the previous chunk
+    did -> suspected_stall, re-read, retry once slower; the lost counts shift the datum (squeeze, touch, back limit
+    and cap stay physical); a repeat stops the sweep (reason suspected_stall).
 """
 from __future__ import annotations
 
@@ -82,6 +96,24 @@ PINCH_DEFAULTS: Dict[str, Any] = {
     "settle_window_s": 0.3,       # near closure: read in windows until two agree within settle_tol_mbar
     "settle_tol_mbar": 1.0,
     "settle_max_s": 4.0,
+    # ---- 7 Dec 2026: feedback moves, not counts ----
+    "move_sps": 450,              # motor counts/s for EVERY pinch move. pressure_control sets min(1500, 450 x microsteps)
+                                  # for the syringe; at 1500 the pinch motor stalled and jittered under load in runs (one
+                                  # counted 2730 steps without touching the tube). Standalone 450 and 300 never lost one.
+    "near_tube_sps": 300,         # moves that reach within near_tube_steps of the touch, or past it (touch known)
+    "near_tube_steps": 50,
+    "hold_motor": True,           # HOLD 1 while the pinch runs (the rotor cannot slip between chunks); HOLD 0 at close
+    "open_flow_frac": 0.90,       # open: retract until the flow is back to this fraction of Q0 ...
+    "open_margin_steps": 20,      # ... then this many full steps further back
+    "open_chunk_steps": 5,        # full steps per retract chunk while opening by flow
+    "close_flow_frac": 0.05,      # close_until: closed when the flow falls to this fraction of Q0
+    "flow_window_s": 0.5,         # one flow reading = the mean over this window (read after the pressure settled)
+    "q0_measure_s": 2.0,          # Q0 averaged over this long when the controller takes it itself
+    "q0_min_ul_min": 10.0,        # |Q0| below this: flow criteria off (pump not running), count-based moves as before
+    "stall_check": True,          # close_until near the tube: a forward chunk that changes neither P nor Q ...
+    "stall_min_pred_mbar": 3.0,   # ... when the last changing chunk predicts at least this rise for it ...
+    "stall_frac": 0.25,           # ... and both changes stay below this fraction of their prediction
+    "stall_retry_sps": 150,       # the chunk is retried once at this speed; no change again -> the sweep stops
 }
 
 
@@ -93,10 +125,19 @@ class PinchController:
     def __init__(self, cfg: Dict[str, Any], syr, read_sensor: Callable[[], Tuple[bool, float]],
                  sensor_range: Tuple[float, float] = (-344.74, 344.74), run_dir: Optional[str] = None,
                  on_fault: Callable[[str], None] = lambda msg: None,
-                 emit: Callable[[str, Any], None] = lambda k, m: None, microsteps: int = 1):
+                 emit: Callable[[str, Any], None] = lambda k, m: None, microsteps: int = 1,
+                 read_flow: Optional[Callable[[], Tuple[bool, float]]] = None,
+                 pump_hz: Optional[Callable[[], float]] = None):
         self.cfg = cfg                                  # merged pressure config (motor counts)
         self.pc = pinch_cfg(cfg)
         self.syr, self.read_sensor, self.sensor_range = syr, read_sensor, tuple(sensor_range)
+        self.read_flow = read_flow                      # (ok, uL/min) of the loop's flow sensor; None = counts only
+        self.pump_hz = pump_hz                          # current drive frequency: Q0 belongs to one frequency
+        self.q0: Optional[float] = None                 # open-tube flow (uL/min) at q0_hz
+        self.q0_hz: Optional[float] = None
+        self._open_ok = False                           # opened by flow and nothing moved forward since
+        self._sps: Optional[int] = None                 # motor speed last set
+        self.lost_counts = 0                            # counts taken as lost by the stall check (datum shifts)
         self.run_dir, self.on_fault, self.emit = run_dir, on_fault, emit
         self.m = max(1, int(microsteps))
         self.p_max = min(float(cfg.get("limit_mbar", 300.0)), 0.95 * float(self.sensor_range[1]))
@@ -118,6 +159,7 @@ class PinchController:
         self.touch: Optional[int] = None                # squeeze (motor counts) at contact
         self.gain = float(self.pc["gain_init"])         # mbar per FULL step
         self.pmap: List[Tuple[float, float]] = []       # (steps past touch, mbar) from the last closing sweep
+        self.qmap: List[Tuple[float, float, float]] = []  # (steps past touch, mbar, uL/min) of the same sweep
         self.back_limit = int(round(float(self.pc["back_limit_steps"]) * self.m))   # squeeze floor (counts)
         self.min_squeeze_seen = 0                       # for the record: the lowest squeeze ever commanded
         self.g_hist: List[float] = []                   # last two local gains, for the growth ratio
@@ -163,6 +205,13 @@ class PinchController:
                 raise RuntimeError(f"pinch: the plunger (count {self.start_pos}) is BEHIND the back limit {int(blp)}: "
                                    f"refusing to start")
             self.back_limit = self.start_pos - int(blp)            # <= 0: the floor lies behind the start
+        # 7 Dec 2026: the pinch's own speed, sent explicitly (the firmware keeps a SPEED from an earlier session when
+        # the Uno did not reset, and SyringeV2.open() only sends a speed that differs from 450)
+        if not self._apply_speed(float(self.pc["move_sps"]), force=True) and getattr(self.syr, "protocol", "") == "v2":
+            raise RuntimeError(f"pinch: the motor did not confirm SPEED {int(self.pc['move_sps'])}: refusing to start "
+                               f"(it could still run at 1500 counts/s, which loses steps under load)")
+        if self.pc.get("hold_motor", True):
+            self._set_hold(True)
         if self.run_dir:
             d = os.path.join(self.run_dir, "pinch")
             os.makedirs(d, exist_ok=True)
@@ -187,6 +236,8 @@ class PinchController:
         self._stop.set()
         if self._thread is not None:
             self._thread.join(timeout=2.0)
+        if self.pc.get("hold_motor", True):
+            self._set_hold(False)
         try:
             self.syr.close()
         finally:
@@ -243,7 +294,9 @@ class PinchController:
                 "resolution_mbar": None, "limit_source": "pinch limit_mbar / 95 % of the sensor range",
                 "blocked": None, "remaining_pull": max(0, self.squeeze() - self.back_limit),
                 "backlash_steps": 0.0, "drift_mbar_s": 0.0, "gain_push_mbar_step": round(self.gain, 3),
-                "gain_pull_mbar_step": round(self.gain, 3)}
+                "gain_pull_mbar_step": round(self.gain, 3),
+                "q0_ul_min": self.q0, "q0_hz": self.q0_hz, "move_sps": self._sps,
+                "lost_counts": self.lost_counts}
 
     def settled(self) -> bool:
         return False
@@ -321,9 +374,164 @@ class PinchController:
         if self.mode == "fault":
             raise RuntimeError(f"pinch control in fault: {self.fault_msg}")
 
-    def _move_full(self, n_full: float) -> int:
+    # ---- 7 Dec 2026: speed, hold, flow ----
+    def _apply_speed(self, sps: float, force: bool = False) -> bool:
+        """Motor speed for the next moves (counts/s). syr.set_speed (v2: 'SPEED n', confirmed) if it has one, else the
+        attribute move_sps. Sent only when it changes. False if the motor did not confirm."""
+        sps = int(round(max(1.0, float(sps))))
+        if sps == self._sps and not force:
+            return True
+        f = getattr(self.syr, "set_speed", None)
+        try:
+            ok = bool(f(sps)) if callable(f) else True
+            if not callable(f):
+                self.syr.move_sps = sps
+        except Exception as e:  # noqa: BLE001
+            self._event("speed_failed", f"{sps} counts/s: {e}")
+            return False
+        if ok:
+            self._sps = sps
+        else:
+            self._event("speed_not_confirmed", f"{sps} counts/s")
+        return ok
+
+    def _set_hold(self, on: bool):
+        f = getattr(self.syr, "set_hold", None)
+        if not callable(f):
+            return
+        try:
+            f(bool(on))
+            self._event("motor_hold", "on" if on else "off")
+        except Exception as e:  # noqa: BLE001
+            self._event("motor_hold_failed", f"{on}: {e}")
+
+    def _chunk_sps(self, c: int) -> float:
+        """move_sps; near_tube_sps when the chunk reaches within near_tube_steps of the touch or past it."""
+        v = float(self.pc["move_sps"])
+        nt = self.pc.get("near_tube_sps")
+        if self.touch is not None and nt:
+            far = max(self.squeeze(), self.squeeze() + c)
+            if far >= self.touch - int(round(float(self.pc["near_tube_steps"]) * self.m)):
+                v = min(v, float(nt))
+        return v
+
+    def _q_mean(self, seconds: float) -> Optional[float]:
+        """Mean flow (uL/min) over `seconds` (at least one reading); None without a reader or a valid reading."""
+        if self.read_flow is None:
+            return None
+        t_end = clock() + max(0.0, float(seconds))
+        vals = []
+        while True:
+            try:
+                ok, v = self.read_flow()
+            except Exception:  # noqa: BLE001
+                ok, v = False, None
+            if ok and v is not None and v == v:
+                vals.append(float(v))
+            if clock() >= t_end:
+                break
+            time.sleep(0.05)
+        return sum(vals) / len(vals) if vals else None
+
+    def set_q0(self, q: Optional[float], hz: Optional[float] = None, src: str = ""):
+        """The open-tube flow (uL/min) at drive frequency hz (default: the current one). The runner calls it with
+        the open point's mean flow; the controller takes it itself at the search baseline or a sweep start."""
+        if q is None or q != q:
+            return
+        if hz is None and self.pump_hz is not None:
+            try:
+                hz = float(self.pump_hz() or 0)
+            except Exception:  # noqa: BLE001
+                hz = None
+        self.q0, self.q0_hz = float(q), hz
+        self._event("q0", f"{q:.1f} uL/min at {hz} Hz ({src})")
+
+    def _q0_valid(self) -> Optional[float]:
+        """Q0 if the flow criteria can be used now: a reader, |Q0| >= q0_min, the pump running at Q0's frequency."""
+        if self.read_flow is None or self.q0 is None or abs(self.q0) < float(self.pc["q0_min_ul_min"]):
+            return None
+        if self.pump_hz is not None:
+            try:
+                hz = float(self.pump_hz() or 0)
+            except Exception:  # noqa: BLE001
+                return None
+            if hz <= 0 or (self.q0_hz is not None and abs(hz - float(self.q0_hz)) > 0.5):
+                return None
+        return self.q0
+
+    def _take_q0(self, src: str) -> Optional[float]:
+        """Measure Q0 here (tube open, pump running) unless a valid one is known."""
+        if self.read_flow is None or self._q0_valid() is not None:
+            return self._q0_valid()
+        q = self._q_mean(float(self.pc["q0_measure_s"]))
+        if q is not None and abs(q) >= float(self.pc["q0_min_ul_min"]):
+            self.set_q0(q, src=src)
+        else:
+            self._event("q0_unavailable", f"{src}: flow {q} uL/min")
+        return self._q0_valid()
+
+    def _open_by_flow(self, why: str) -> Optional[bool]:
+        """Retract in open_chunk_steps chunks until the flow is back to open_flow_frac x Q0 (confirmed by a re-read),
+        then open_margin_steps more; never behind the back limit (_move_full clamps). Returns None when the flow
+        criterion cannot be used (no reader, no valid Q0, pump off or at another frequency: the caller falls back to
+        counts), True when open, False when the back limit came first (open_not_reached; it stays there)."""
+        q0 = self._q0_valid()
+        if q0 is None:
+            return None
+        pc = self.pc
+        frac, win = float(pc["open_flow_frac"]), float(pc["flow_window_s"])
+        q = self._q_mean(win)
+        if q is None:
+            return None
+        s_start = self.squeeze()
+        while True:
+            if q / q0 >= frac:
+                q2 = self._q_mean(win)                 # one high reading (a pulse) must not end the retract
+                if q2 is None or q2 / q0 >= frac:
+                    q = q if q2 is None else q2
+                    break
+                q = q2
+            if self._q0_valid() is None:               # the pump stopped or changed frequency meanwhile
+                self._event("open_flow_lost", f"{why}: the flow criterion became unusable after "
+                                              f"{(s_start - self.squeeze()) / self.m:.1f} full steps back")
+                return None
+            if self._move_full(-float(pc["open_chunk_steps"])) == 0:
+                where = ("at the back limit" if self.squeeze() <= self.back_limit
+                         else "and the motor did not move (move_failed?)")
+                self._event("open_not_reached", f"{why}: flow {q:.1f} uL/min = {100 * q / q0:.0f} % of Q0 {q0:.1f} "
+                                                f"{where} (squeeze {self.squeeze_full():.1f} full steps, "
+                                                f"{(s_start - self.squeeze()) / self.m:.1f} back)")
+                self._open_ok = False
+                return False
+            self._settled_p()
+            q = self._q_mean(win)
+            if q is None:
+                self._event("open_flow_lost", f"{why}: no flow reading")
+                return None
+        s_edge = self.squeeze()
+        self._move_full(-float(pc["open_margin_steps"]))
+        self._event("open_by_flow", f"{why}: flow {q:.1f} uL/min = {100 * q / q0:.0f} % of Q0 {q0:.1f} after "
+                                    f"{(s_start - s_edge) / self.m:.1f} full steps back, then "
+                                    f"{(s_edge - self.squeeze()) / self.m:.1f} more (margin); squeeze "
+                                    f"{self.squeeze_full():.1f} full steps")
+        self._open_ok = True
+        return True
+
+    def _lost(self, counts: int, why: str):
+        """Counts the motor reported but did not move (stall): shift the datum, so that squeeze(), the touch, the back
+        limit, the cap and the map stay physical. Position counts DOWN as the plunger goes in."""
+        if counts <= 0:
+            return
+        with self.mlock:
+            self.start_pos = (self.start_pos or 0) - int(counts)
+            self.lost_counts += int(counts)
+        self._event("datum_shift", f"{why}: {counts} counts ({counts / self.m:.2f} full steps) taken as lost; squeeze "
+                                   f"now {self.squeeze_full():.2f} full steps, {self.lost_counts} counts lost in total")
+
+    def _move_full(self, n_full: float, sps: Optional[float] = None) -> int:
         """Relative move in full steps (+ = squeeze), capped at max_squeeze_steps past touch, never behind the back
-        limit. Returns counts moved.
+        limit. Returns counts moved. Speed: sps if given, else move_sps / near_tube_sps (7 Dec: not the 1500 that
+        pressure_control sets for the syringe).
 
         7 Dec 2026 (r6): the back-limit clamp was computed once, BEFORE the motor lock. A teardown go_open() in
         another thread computed its own move while the run thread's return was still running; both executed and the
@@ -350,17 +558,24 @@ class PinchController:
                     c = min(c, cap - self.squeeze())
                 if c == 0:
                     break
-                ok = self.syr.move(c, timeout_s=0.004 * abs(c) + 2.0)
+                v = float(sps) if sps else self._chunk_sps(c)
+                self._apply_speed(v)
+                ok = self.syr.move(c, timeout_s=1.5 * abs(c) / max(1.0, float(self._sps or v)) + 2.0)
                 if not ok:
                     self._event("move_failed", f"chunk {c} counts after {done} of {n}")
                     break
                 done += c
+                if c > 0:
+                    self._open_ok = False
         self.min_squeeze_seen = min(self.min_squeeze_seen, self.squeeze())
         return done
 
-    def _goto_squeeze(self, counts: int):
+    def _goto_squeeze(self, counts: int, backward_only: bool = False) -> int:
         with self.mlock:                               # target -> delta on the live position (7 Dec r6)
-            self._move_full((counts - self.squeeze()) / self.m)
+            d = counts - self.squeeze()
+            if backward_only and d > 0:
+                return 0
+            return self._move_full(d / self.m)
 
     # ---- manual control from the dashboard's pressure panel (4 Dec 2026) ----
     # A Manual session with pressure.mode "pinch" called the syringe controller's API on this class and crashed
@@ -403,6 +618,8 @@ class PinchController:
         self._manual_ok(d)
         if d > 0 and self.touch is not None and self._manual_cap(1, False) <= 0:
             raise RuntimeError("at the squeeze cap past touch: hold-to-move forward refused")
+        if d > 0:
+            self._open_ok = False
         self.syr.set_velocity(sps)
 
     def jog(self, steps: int, unlimited: bool = False) -> bool:
@@ -412,6 +629,8 @@ class PinchController:
         n = self._manual_cap(int(steps), unlimited)
         if n == 0:
             raise RuntimeError("at the squeeze cap past touch (tick 'No limits' to move anyway)")
+        if n > 0:
+            self._open_ok = False
         with self.mlock:
             ok = self.syr.move(n, timeout_s=max(10.0, abs(n) / 300.0 + 5.0))
         self.min_squeeze_seen = min(self.min_squeeze_seen, self.squeeze())
@@ -464,6 +683,7 @@ class PinchController:
                 self._event("approach", f"to {appr:g} full steps from the back limit, {step}-step chunks, "
                                         f"stops at a {pc['touch_mbar']:g} mbar rise")
                 p_a = self._p_mean(1.0)
+                self._take_q0("search baseline")      # 7 Dec: the return after a search opens by flow
                 while self.squeeze() < goal and not stopped():
                     before = self.squeeze()
                     self._move_full(min(step * self.m, goal - before) / self.m)
@@ -486,10 +706,15 @@ class PinchController:
                         return self.touch / self.m
                 if stopped():
                     self._event("search_stopped", f"during the approach at squeeze {self.squeeze() / self.m:.1f}")
+                    try:
+                        self._open_by_flow("search stopped")   # by flow only; no count-based return here (as before)
+                    except Exception as e:  # noqa: BLE001
+                        self._event("return_failed", str(e))
                     self.mode = "idle"
                     return None
         time.sleep(1.0)
         p0 = self._p_mean(1.5)
+        self._take_q0("search baseline")
         hits, moved = 0, 0
         while moved < int(pc["max_search_steps"]) and not stopped():
             self._move_full(float(pc["touch_step"]))
@@ -502,25 +727,35 @@ class PinchController:
                                      f"now {p:.1f} mbar")
                 self.mode = "idle"
                 return self.touch / self.m
-        # NM 23 Nov: no touch -> go back to where the search started (never behind the back limit)
+        # NM 23 Nov: no touch -> go back to where the search started (never behind the back limit).
+        # 7 Dec: by flow when it can (retract until the flow is back + margin), else by count as before.
         self._event("search_stopped" if stopped() else "touch_not_found",
-                    f"{moved} full steps searched, baseline {p0:.1f} mbar; back to the start")
+                    f"{moved} full steps searched, baseline {p0:.1f} mbar; back (by flow if possible)")
         try:
-            self._goto_squeeze(max(self.back_limit, 0))
+            if self._open_by_flow("return after the search") is None:
+                self._goto_squeeze(max(self.back_limit, 0))
         except Exception as e:  # noqa: BLE001
             self._event("return_failed", str(e))
         self.mode = "idle"
         return None
 
     def go_open(self):
+        """Open the tube. 7 Dec 2026: by flow (retract until the flow is back to open_flow_frac x Q0, then
+        open_margin_steps more) when a flow reader and a Q0 for the running frequency exist; nothing to do when it was
+        opened by flow and nothing moved forward since; otherwise by count (touch - open_back_steps, or the start)
+        but never forward (an open only retracts)."""
         self._check()
         self.mode = "open"
         self.target = float("nan")
-        if self.touch is not None:
-            self._goto_squeeze(self.touch - int(self.pc["open_back_steps"]) * self.m)
-        else:
-            self._goto_squeeze(0)
-        self.mode = "idle"
+        try:
+            if self._open_ok:
+                return
+            if self._open_by_flow("open") is None:
+                goal = self.touch - int(self.pc["open_back_steps"]) * self.m if self.touch is not None else 0
+                self._goto_squeeze(goal, backward_only=True)
+        finally:
+            if self.mode != "fault":
+                self.mode = "idle"
 
     def set_squeeze(self, steps_past_touch: float):
         if self.touch is None:
@@ -700,24 +935,52 @@ class PinchController:
         """Squeeze step by step until stop_mbar, a plateau (fully closed: the blocked-outlet pressure) or the cap;
         records the map (steps past touch, mbar) that hold() uses. A plateau only counts once the pressure has
         risen plateau_min_rise_mbar above where the sweep started (near touch the tube adds little resistance,
-        which must not read as 'closed'). Returns (pressure, reason)."""
+        which must not read as 'closed'). Returns (pressure, reason).
+        7 Dec 2026: with a flow reader and Q0 (taken here if unknown, when the sweep starts open) it also stops when
+        the flow falls to close_flow_frac x Q0 (reason closed_by_flow); the pressure stop, the plateau and the cap
+        stay as backstops. The flow per point goes to qmap (steps past touch, mbar, uL/min). Near the tube each
+        forward chunk is checked for a stall (_stall_step); a repeated stall ends the sweep (suspected_stall)."""
         pc = self.pc
         stop_mbar = min(stop_mbar, self.p_max - 5.0)
         self.mode = "closing"
         self.pmap = []
+        self.qmap: List[Tuple[float, float, float]] = []
         hist: deque = deque(maxlen=int(pc["plateau_n"]) + 1)
         p_first = None
+        if self.read_flow is not None and (self.touch is None or (self.past_touch_full() or 0.0) <= 0):
+            self._take_q0("start of the closing sweep")
+        q0 = self._q0_valid()
+        cfrac, win = float(pc["close_flow_frac"]), float(pc["flow_window_s"])
+        last = None        # (p, flow fraction, full steps moved) of the last forward chunk, for the stall check
+        rate = None        # (mbar, flow fraction) per full step of the last chunk that changed P or the flow
         while not stopped():
             if self.mode == "fault":
                 return self.p_1s, "fault"
             p = self._settled_p()                         # always settled (an early read under-reads near closure)
             if self.mode == "fault":
                 return self.p_1s, "fault"
+            q = self._q_mean(win) if q0 is not None else None
+            fr = None if q is None else q / q0
+            if last is not None:
+                p, q, fr, rate, verdict = self._stall_step(last, p, q, fr, q0, rate)
+                last = None
+                if verdict == "stop":
+                    self.mode = "position"
+                    return p, "suspected_stall"
+                if self.mode == "fault":
+                    return self.p_1s, "fault"
             p_first = p if p_first is None else p_first
             pt = self.past_touch_full()
             if pt is not None:
                 self.pmap.append((pt, p))
+                if q is not None:
+                    self.qmap.append((pt, p, q))
             hist.append(p)
+            if fr is not None and fr <= cfrac:
+                self._event("closed_by_flow", f"flow {q:.1f} uL/min = {100 * fr:.1f} % of Q0 {q0:.1f} at {p:.1f} mbar, "
+                                              f"{'?' if pt is None else '%.2f' % pt} full steps past touch")
+                self.mode = "position"
+                return p, "closed_by_flow"
             if p >= stop_mbar:
                 self.mode = "position"
                 return p, "stop"
@@ -739,10 +1002,66 @@ class PinchController:
                 self.mode = "position"
                 return p, "stop"
             smax = 0.25 if (g is None and p > 0.5 * guard) else step_full
-            if self._move_full(self._adaptive_step(p, guard, g, smax, self.g_ratio)) == 0:
+            moved = self._move_full(self._adaptive_step(p, guard, g, smax, self.g_ratio))
+            if moved == 0:
                 self.mode = "position"
                 return p, "at_cap"
+            last = (p, fr, moved / self.m)
         return self.p_1s, "stopped"
+
+    def _stall_step(self, last, p: float, q: Optional[float], fr: Optional[float], q0: Optional[float], rate):
+        """After a forward chunk of close_until. Near the tube (past touch, flow known and the tube not nearly closed):
+        when the last chunk that changed something predicts at least stall_min_pred_mbar for this one, and neither the
+        pressure rise nor the flow drop reaches stall_frac of its prediction -> suspected_stall: re-read (a slow
+        response is not a stall); retry the same chunk once at stall_retry_sps; if that moves P or Q, the first chunk's
+        counts were lost (datum shift) and the sweep goes on; if not, the sweep stops (both chunks taken as lost).
+        Returns (p, q, flow fraction, rate, 'ok' | 'stop')."""
+        pc = self.pc
+        p_b, fr_b, ds = last
+        win = float(pc["flow_window_s"])
+
+        def changes(p_now, fr_now):
+            return p_now - p_b, (None if fr_now is None or fr_b is None else fr_b - fr_now)
+
+        dp, df = changes(p, fr)
+        applicable = (bool(pc.get("stall_check", True)) and q0 is not None and ds > 0 and rate is not None
+                      and self.touch is not None and (self.past_touch_full() or 0.0) >= 0
+                      and fr is not None and fr > 2.0 * float(pc["close_flow_frac"]))
+        if applicable:
+            pred_p, pred_f = rate[0] * ds, rate[1] * ds
+            k = float(pc["stall_frac"])
+
+            def moved_ok(dp_, df_):
+                return dp_ >= k * pred_p or (df_ is not None and pred_f >= 0.02 and df_ >= k * pred_f)
+
+            if pred_p >= float(pc["stall_min_pred_mbar"]) and not moved_ok(dp, df):
+                lost = int(round(ds * self.m))
+                self._event("suspected_stall", f"{ds:.2f} full steps at {self.past_touch_full():.2f} past touch: P "
+                                               f"{dp:+.1f} mbar, flow {'?' if df is None else '%+.1f' % (-100 * df)} % "
+                                               f"of Q0; expected {pred_p:+.1f} mbar, {-100 * pred_f:+.1f} %")
+                p = self._settled_p()                   # 1) a slow response is not a stall
+                q = self._q_mean(win)
+                fr = None if q is None else q / q0
+                dp, df = changes(p, fr)
+                if moved_ok(dp, df):
+                    self._event("stall_cleared", f"re-read: P {dp:+.1f} mbar")
+                else:                                   # 2) the same chunk once more, slower
+                    moved = self._move_full(ds, sps=float(pc["stall_retry_sps"]))
+                    p = self._settled_p()
+                    q = self._q_mean(win)
+                    fr = None if q is None else q / q0
+                    dp, df = changes(p, fr)
+                    if moved > 0 and moved_ok(dp, df):
+                        self._lost(lost, "stall: the chunk did not move the plunger, the slower retry did")
+                        self._event("stall_retry_ok", f"retry at {pc['stall_retry_sps']} counts/s: P {dp:+.1f} mbar")
+                        return p, q, fr, rate, "ok"
+                    self._lost(lost + max(0, moved), "stall repeated: no P or flow change after the slower retry")
+                    self._event("stall_stop", f"closing sweep stopped at {p:.1f} mbar, squeeze "
+                                              f"{self.squeeze_full():.2f} full steps")
+                    return p, q, fr, rate, "stop"
+        if ds > 0 and (dp >= float(pc["settle_tol_mbar"]) or (df is not None and df >= 0.02)):
+            rate = (max(0.0, dp) / ds, max(0.0, df or 0.0) / ds)
+        return p, q, fr, rate, "ok"
 
 
 class PinchPlant:

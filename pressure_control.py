@@ -251,6 +251,12 @@ class SyringeBase:
     def zero(self): ...
     def set_hold(self, on: bool): ...
 
+    def set_speed(self, sps: int) -> bool:
+        """Speed for the next moves (counts/s). Used by the pinch (pinch_control, 7 Dec 2026); the syringe pressure
+        control never calls it and keeps the speed make_syringe set. Simulated motors only record it."""
+        self.move_sps = int(sps)
+        return True
+
 
 class _SerialSyringe(SyringeBase):
     """Line-based serial link with a reader thread."""
@@ -384,6 +390,9 @@ class SyringeV1(_SerialSyringe):
         line = self.wait_for(r"DONE POS=", max(1.0, min(timeout_s, 0.003 * abs(steps) + 1.0)), t)
         return bool(line) and not line.startswith("ERR")
 
+    def set_speed(self, sps: int) -> bool:
+        return False                       # v1 firmware: fixed 2 ms per step, no SPEED command
+
 
 class SyringeV2(_SerialSyringe):
     """Firmware v2 (firmware/syringe_v2/syringe_v2.ino): M<n> non-blocking move, V<sps>
@@ -416,6 +425,17 @@ class SyringeV2(_SerialSyringe):
 
     def set_hold(self, on: bool):
         self.send(f"HOLD {1 if on else 0}")
+
+    def set_speed(self, sps: int) -> bool:
+        """'SPEED <sps>' for M/F/B moves; True once the firmware confirms 'OK SPEED=<sps>'."""
+        sps = int(sps)
+        t = clock()
+        self.send(f"SPEED {sps}")
+        line = self.wait_for(r"^OK SPEED=", 1.0, t)
+        ok = bool(line) and not line.startswith("ERR") and line.strip() == f"OK SPEED={sps}"
+        if ok:
+            self.move_sps = sps
+        return ok
 
 
 class DummySyringe(SyringeBase):

@@ -31,7 +31,13 @@ usage:
   python make_config_pinch_pq.py --pump <id> --freqs 1150[,520] [--positions 0,10,20,30,40,50,60]
       [--targets 10,25,50,75,100,150,200,250,300] [--no-close] [--settle-s 5 --measure-s 20]
       [--hold-timeout-s 60] [--limit 330] [--max-stop 320] [--max-squeeze 150] [--start-retract 40]
+      [--move-sps 450] [--near-tube-sps 300] [--open-flow-frac 0.9] [--open-margin 20] [--close-flow-frac 0.05]
       [--supply manual|rsd3305p] [--v 2500] [--dummy] [--out <file>]
+
+7 Dec 2026: pinch moves run at --move-sps (not the syringe's 1500), the motor holds (HOLD 1) during the run, and with
+the flow sensor the open and the closing sweep follow the flow: open = retract until the flow is back to
+--open-flow-frac x Q0 (the open point's flow at that frequency) + --open-margin full steps; the closing sweep also
+stops at --close-flow-frac x Q0. See pinch_control.py.
 """
 import argparse
 import json
@@ -60,6 +66,15 @@ ap.add_argument("--approach", type=float, default=0.0,
                 help="full steps from the back limit moved at once before the fine search (23 Nov rig: 480; touch ~530)")
 ap.add_argument("--max-search", type=float, default=800.0, help="full steps of touch search before giving up (~18 mm); then back to the start")
 ap.add_argument("--touch-mbar", type=float, default=3.0)
+ap.add_argument("--move-sps", type=int, default=450,
+                help="motor counts/s for every pinch move (7 Dec: the syringe's 1500 lost steps under load; 450 and 300 never did)")
+ap.add_argument("--near-tube-sps", type=int, default=300,
+                help="counts/s for moves within 50 full steps of the touch or past it")
+ap.add_argument("--open-flow-frac", type=float, default=0.90,
+                help="open = retract until the flow is back to this fraction of Q0 (open-tube flow at the frequency) ...")
+ap.add_argument("--open-margin", type=float, default=20.0, help="... then this many full steps further back")
+ap.add_argument("--close-flow-frac", type=float, default=0.05,
+                help="closing sweep: closed when the flow falls to this fraction of Q0 (pressure stop, plateau and cap stay)")
 ap.add_argument("--supply", choices=("manual", "rsd3305p"), default="manual")
 ap.add_argument("--address", default="COM7")
 ap.add_argument("--v", type=int, default=2500)
@@ -87,6 +102,10 @@ if any(p < -20 or p > a.max_squeeze for p in positions):
     raise SystemExit("--positions must lie within -20..--max-squeeze full steps")
 if not 20 <= a.limit <= 400 or a.max_stop >= a.limit:
     raise SystemExit("need 20 <= --limit <= 400 and --max-stop < --limit")
+if not (1 <= a.near_tube_sps <= a.move_sps <= 450):
+    raise SystemExit("need 1 <= --near-tube-sps <= --move-sps <= 450 (faster lost steps on 7 Dec)")
+if not (0 < a.close_flow_frac < a.open_flow_frac <= 1.0) or a.open_margin < 0:
+    raise SystemExit("need 0 < --close-flow-frac < --open-flow-frac <= 1 and --open-margin >= 0")
 
 checks = [int(x) for x in a.checks.split(",") if x.strip()]
 if a.prime_f and not (1 <= round(0.8 * a.prime_f) and round(1.2 * a.prime_f) <= 3000):
@@ -153,7 +172,9 @@ pressure = {"enabled": True, "mode": "pinch", "backend": "dummy" if a.dummy else
             "pinch": {"touch_mbar": a.touch_mbar, "start_retract_steps": a.start_retract,
                       "back_limit_steps": a.back_limit, "back_limit_pos": a.back_limit_pos,
                       "approach_steps": a.approach, "max_search_steps": a.max_search,
-                      "max_squeeze_steps": a.max_squeeze}}
+                      "max_squeeze_steps": a.max_squeeze, "move_sps": a.move_sps,
+                      "near_tube_sps": a.near_tube_sps, "open_flow_frac": a.open_flow_frac,
+                      "open_margin_steps": a.open_margin, "close_flow_frac": a.close_flow_frac}}
 desc = (f"PQ through the pinch-valve loop (motor squeezes the flex tube) at {', '.join(str(f) for f in freqs)} Hz: "
         f"touch search, open point, positions {positions or '-'} steps past touch, closing sweep to "
         f"{a.max_stop:g} mbar or plateau (blocked outlet){'' if not a.no_close else ' (not measured)'}, targets "

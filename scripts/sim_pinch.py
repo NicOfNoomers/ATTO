@@ -4,7 +4,9 @@ A fake runner holds the real PinchController on a simulated loop (pinch_control.
 pressure_control.DummySyringe with 16 microsteps; a thread feeds the flow buffer from the plant. Cases:
   1. pinch_pq at 1150 Hz: touch found, open point, 4 positions, 4 pressure targets, fully closed point;
   2. limit: limit_mbar 100 and a close to 300 -> the sampler faults, retracts and calls on_fault.
-usage: python scripts/sim_pinch.py   (about 1-2 min; exit 1 on failure)
+  ... 7. (7 Dec) pinch_pq with the runner's flow wired (_flow_recent, pump_hz): open and close by flow.
+usage: python scripts/sim_pinch.py   (about 10 min, real time; exit 1 on failure. Case 6 can fault at the 300 mbar
+target on an unlucky overshoot: seen once on 7 Dec on the unchanged code)
 """
 import collections
 import csv
@@ -28,7 +30,7 @@ import pressure_control as pc  # noqa: E402
 FAST = {"touch_settle_s": 0.25, "hold_dt": 0.35, "hold_settle_s": 1.0, "start_retract_steps": 10}   # the retract is clamped by back_limit 0
 
 
-def make_fake(limit=340.0, pinch=None):
+def make_fake(limit=340.0, pinch=None, flow=False):
     fake = types.SimpleNamespace()
     fake.freq = 0
     plant = pinch_control.PinchPlant(get_freq=lambda: fake.freq, x_touch=600, tau_s=0.3, q0=200.0, pmax=250.0)
@@ -37,7 +39,9 @@ def make_fake(limit=340.0, pinch=None):
     run_dir = tempfile.mkdtemp()
     ctl = pinch_control.PinchController({"limit_mbar": limit, "min_mbar": -60, "pinch": {**FAST, **(pinch or {})}},
                                         syr, plant.read_sensor, plant.range, run_dir=run_dir,
-                                        on_fault=faults.append, microsteps=16)
+                                        on_fault=faults.append, microsteps=16,
+                                        read_flow=(lambda: m.LiveSessionBase._flow_recent(fake)) if flow else None,
+                                        pump_hz=(lambda: fake.freq) if flow else None)
     ctl.open()
     ctl.zero_sensor(0.5)
     fake.t0 = time.perf_counter()
@@ -241,5 +245,26 @@ ok = not g6.faults and pmax6 < 327.5
 print(f"   faults {g6.faults}; highest point {pmax6:.1f} mbar -> {'OK' if ok else 'FAIL'}")
 ok_all &= ok
 g6.stop_flag.set(); c6.close()
+print("case 7 (7 Dec): pinch_pq at 1150 Hz with the flow wired (the runner's _flow_recent): open and close by flow")
+f = make_fake(flow=True)
+test7 = {"type": "pinch_pq", "frequencies_hz": [1150], "positions_steps": [0, 20, 40], "targets_mbar": [50, 150],
+         "close_max": True, "max_stop_mbar": 300, "settle_s": 1.0, "measure_s": 2.0, "hold_timeout_s": 25,
+         "spin_up_s": 1.0}
+m.PumpTestRunner._exec_pinch_pq(f, test7, lambda: None)
+rows7 = list(csv.DictReader(open(os.path.join(f.run_dir, "pinch_pq.csv"))))
+for r in rows7:
+    print(f"   {r['kind']:8s} target {r['target_mbar']:>4s} past {r['past_touch_steps']:>6s}  P {r['p_mean_mbar']:>7s}  "
+          f"Q {r['flow_mean']:>8s}  {r['reason']}")
+ev7 = [e["event"] for e in f.ctl.events]
+q_end = f.plant.pump_flow_ul_min(f.plant.pressure())
+closed7 = [r for r in rows7 if r["kind"] == "closed"]
+ok = (not f.faults and "open_by_flow" in ev7 and "q0" in ev7 and closed7 and f.ctl.min_squeeze_seen >= 0
+      and f.ctl.q0 is not None and q_end >= 0.9 * f.ctl.q0)
+print(f"   closed: {closed7[0]['reason'] if closed7 else '-'}; Q0 {f.ctl.q0}; flow at the end {q_end:.1f}; events "
+      f"{[e for e in ev7 if e in ('q0', 'open_by_flow', 'closed_by_flow', 'suspected_stall', 'open_not_reached')]}; "
+      f"lowest squeeze {f.ctl.min_squeeze_seen / 16:.2f} -> {'OK' if ok else 'FAIL'}")
+ok_all &= ok
+f.stop_flag.set()
+f.ctl.close()
 print("all OK" if ok_all else "FAILED")
 sys.exit(0 if ok_all else 1)

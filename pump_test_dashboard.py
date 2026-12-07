@@ -1319,6 +1319,30 @@ class LiveSessionBase:
         with self.lock:
             return float(self.freq_set if getattr(self, "output_enabled", True) else 0)
 
+    def _flow_recent(self, window_s: float = 0.3) -> Tuple[bool, float]:
+        """The loop's flow (uL/min) for the pinch's flow-based open/close (7 Dec 2026): the mean of the sampling
+        loop's samples (flow sensor channel 0) from the last window_s. After Stop the sampling loop has ended: then
+        the flow sensor is read directly (the pump still runs until the teardown sets 0 Hz), so the open after a
+        stop can still go by flow. (False, nan) when there is nothing recent."""
+        with self.lock:
+            t0 = self.t0
+            if t0 is not None and self.buf_t:
+                now = CLOCK() - t0
+                vals = []
+                for t, q in zip(reversed(self.buf_t), reversed(self.buf_flow)):
+                    if now - t > window_s:
+                        break
+                    vals.append(q)
+                if vals:
+                    return True, sum(vals) / len(vals)
+        fs = getattr(self, "sensor", None)
+        if self.stop_flag.is_set() and fs is not None and not isinstance(fs, DummyFlowSensor):
+            try:
+                return fs.read()
+            except Exception:
+                return False, float("nan")
+        return False, float("nan")
+
     def _make_pinch(self, who: str, on_fault, pcfg: Dict[str, Any]):
         """pressure.mode 'pinch' (NM 23 Nov): the syringe motor squeezes a flex tube in the flow loop
         (pump -> flow sensor -> pressure sensor -> flex tube -> reservoir); see pinch_control.py. backend 'dummy'
@@ -1338,9 +1362,13 @@ class LiveSessionBase:
             read = sensor.read
             rng = sensor.sensor_range() or tuple(c["sensor"].get("range_mbar") or (-344.74, 344.74))
             syr = pc.make_syringe(c)
+            # 7 Dec 2026: make_syringe sets 1500 counts/s for the syringe; the pinch lost steps at that speed under
+            # load. Its own speed (pinch.move_sps) is set here so 1500 is never sent; the controller confirms it.
+            syr.move_sps = int(pinch_control.pinch_cfg(c)["move_sps"])
         try:
             ctl = pinch_control.PinchController(c, syr, read, sensor_range=rng, run_dir=self.run_dir,
-                                                on_fault=on_fault, microsteps=m)
+                                                on_fault=on_fault, microsteps=m, read_flow=self._flow_recent,
+                                                pump_hz=self._pump_hz)
             ctl.open()
             ctl.zero_sensor(2.0)
         except Exception:
@@ -3264,6 +3292,9 @@ class PumpTestRunner(LiveSessionBase):
             t_b = CLOCK()
             st = ctl.window_stats(t_a - self.t0, t_b - self.t0)
             fl = self._window_flow_stats(t_a, t_b)
+            if kind == "open" and fl["flow_n"] and hasattr(ctl, "set_q0"):
+                # 7 Dec 2026: Q0 for the flow-based open/close at this frequency = the open point's mean flow
+                ctl.set_q0(fl["flow_mean"], hz, "open point")
             npoint[0] += 1
             pt = ctl.past_touch_full()
             row = {"point": npoint[0], "frequency_hz": hz, "kind": kind,
@@ -3333,6 +3364,13 @@ class PumpTestRunner(LiveSessionBase):
                     ctl.go_open()
         finally:
             fh.close()
+            if stopped() and ctl.mode != "fault":
+                # 7 Dec 2026: open by flow while the pump still runs; the teardown sets 0 Hz first and then only the
+                # count-based open is left (it does nothing when this open by flow succeeded)
+                try:
+                    ctl.go_open()
+                except Exception:
+                    log_exception("pinch PQ: open after Stop failed")
 
     def _wait_until_pressure(self, t_end: float, p_stop: float) -> Optional[float]:
         """Wait until t_end, Stop, or the outlet pressure reaching p_stop (returns that pressure)."""
