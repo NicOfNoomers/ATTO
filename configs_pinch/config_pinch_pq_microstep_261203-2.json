@@ -1,0 +1,144 @@
+{
+  "port": "COM3",
+  "baud": 115200,
+  "read_timeout_s": 0.2,
+  "start_time": null,
+  "end_time": null,
+  "break_seconds_between_tests": 0.0,
+  "send_zero_on_exit": true,
+  "require_pump_id": true,
+  "meta": {
+    "name": "Pinch PQ to max pressure, microstepping on, start position = back limit (261203-2)",
+    "description": "NM 8 Dec: PQ on 261203-2 after the 30x priming series. The pinch is not touching the tube at the start, so the start position is the back limit (back_limit_pos null, back_limit_steps 0). Microstepping is now enabled on the A4988 (16); before 8 Dec each count was a full step while the config said 16, so physical distances are scaled x16 (cap 192 past touch, fine zone from +80, open margin 320) and the closure is resolved in 0.5 full-step steps (4x finer than the old 1/8 step). Coarse 4 full steps. Speeds kept at 450/300 counts/s. Frequencies 1600, 1300, 1000, 500, 600, 700 Hz; open point, closing sweep to closure, 8 s closed point kept closed (reclose 2 full steps).",
+    "operator": "",
+    "pump_id": "261203-2",
+    "freqs_hz": [
+      1600,
+      1300,
+      1000,
+      500,
+      600,
+      700
+    ]
+  },
+  "serial": {
+    "protocol": "freq_only"
+  },
+  "protocol": "freq_only",
+  "flow_sensor": {
+    "backend": "fluigent",
+    "channel": 0,
+    "sample_rate_hz": 25.0
+  },
+  "pressure": {
+    "enabled": true,
+    "mode": "pinch",
+    "backend": "arduino",
+    "port": "COM6",
+    "baud": 115200,
+    "firmware": "v2",
+    "sensor": {
+      "backend": "fluigent",
+      "channel": 1
+    },
+    "limit_mbar": 330.0,
+    "min_mbar": -60.0,
+    "microsteps": 16,
+    "pos_min": 0,
+    "pos_max": 2470,
+    "pos_margin": 30,
+    "clear_reserve_steps": 150,
+    "ul_per_step": 0.4049,
+    "pinch": {
+      "touch_mbar": 3.0,
+      "start_retract_steps": 0.0,
+      "back_limit_steps": 0.0,
+      "back_limit_pos": null,
+      "approach_steps": 1650.0,
+      "max_search_steps": 100000.0,
+      "max_squeeze_steps": 192.0,
+      "move_sps": 450,
+      "near_tube_sps": 300,
+      "open_flow_frac": 0.9,
+      "open_margin_steps": 320.0,
+      "close_flow_frac": 0.05,
+      "touch_step": 4,
+      "open_back_steps": 2400,
+      "close_step_full": 4.0,
+      "close_fine_step_full": 0.5,
+      "close_fine_after_touch_steps": 80,
+      "close_fine_from_mbar": 5.0,
+      "closed_hold_reclose": true,
+      "gain_init": 3.0,
+      "max_step": 4.0,
+      "reclose_step_full": 2.0
+    }
+  },
+  "supply": {
+    "mode": "rsd3305p",
+    "channel": 1,
+    "current_limit_ma": 60,
+    "max_mv": 2500,
+    "initial_mv": 2500,
+    "tolerance_mv": 50,
+    "step_timeout_s": 10,
+    "off_on_exit": true,
+    "eol": "LF",
+    "address": "COM7"
+  },
+  "power": {
+    "enabled": true,
+    "backend": "ppk2",
+    "port": "auto",
+    "bin_ms": 10.0,
+    "watch_ma": 57,
+    "watch_hold_ms": 300,
+    "raw_every_min": 10,
+    "raw_length_s": 2.0,
+    "post_run_tail_s": 10.0
+  },
+  "tests": [
+    {
+      "type": "voltage",
+      "voltage_mv": 2500,
+      "while_waiting": "zero",
+      "settle_s": 5,
+      "note": "2.50 V by the supply"
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 10.0,
+      "repeat": 1,
+      "settle_ms": 0
+    },
+    {
+      "type": "pinch_pq",
+      "frequencies_hz": [
+        1600,
+        1300,
+        1000,
+        500,
+        600,
+        700
+      ],
+      "positions_steps": [],
+      "targets_mbar": [],
+      "close_max": true,
+      "max_stop_mbar": 300.0,
+      "settle_s": 3.0,
+      "measure_s": 8.0,
+      "hold_timeout_s": 30.0,
+      "spin_up_s": 5.0,
+      "section": "pinch_pq",
+      "level_mv": 2500
+    },
+    {
+      "type": "constant",
+      "frequency_hz": 0,
+      "duration_s": 10.0,
+      "repeat": 1,
+      "settle_ms": 0
+    }
+  ]
+}
