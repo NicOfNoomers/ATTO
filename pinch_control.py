@@ -107,6 +107,14 @@ PINCH_DEFAULTS: Dict[str, Any] = {
     "open_margin_steps": 20,      # ... then this many full steps further back
     "open_chunk_steps": 5,        # full steps per retract chunk while opening by flow
     "close_flow_frac": 0.05,      # close_until: closed when the flow falls to this fraction of Q0
+    # 8 Dec 2026 continuous closing sweep (pinch_pq uses it when close_mode is "push"; see push_until)
+    "close_mode": "step",         # "step" (close_until) | "push" (push_until: constant velocity, live P and flow)
+    "push_sps": 16,               # counts/s during the push (16 = 1 full step/s at 16 microsteps); max 300
+    "push_dt_s": 0.05,            # read/log interval during the push
+    "push_refresh_s": 0.5,        # V<sps> re-sent this often (syringe_v2 stops 2 s after the last command)
+    "push_close_n": 3,            # closed_by_flow after this many reads in a row at or below close_flow_frac x Q0
+    "push_stall_s": 1.5,          # no position change for this long while pushing = suspected stall
+    "push_lead_steps": 2.0,       # the push starts this many full steps before touch
     "flow_window_s": 0.5,         # one flow reading = the mean over this window (read after the pressure settled)
     "q0_measure_s": 2.0,          # Q0 averaged over this long when the controller takes it itself
     "q0_min_ul_min": 10.0,        # |Q0| below this: flow criteria off (pump not running), count-based moves as before
@@ -973,6 +981,124 @@ class PinchController:
             t.join(timeout=5.0)
         self._reclose_stop = None
         return int(getattr(self, "_reclose_n", 0))
+
+    # ---- continuous closing sweep (NM 8 Dec 2026: "we are not doing step pressure control, we said we are live
+    #      monitoring and then pushing") ----
+    def push_until(self, stop_mbar: float, stopped: Callable[[], bool] = lambda: False) -> Tuple[float, str]:
+        """Continuous closing sweep. A normal (clamped) move to push_lead_steps before touch, then the plunger runs at
+        push_sps counts/s (firmware V<sps>, re-sent every push_refresh_s; syringe_v2 stops by itself 2 s after the last
+        command) while pressure and flow are read every push_dt_s and logged (pmap/qmap; pinch/pressure.csv mode
+        'closing'). Stops (S) at the first of: flow <= close_flow_frac x Q0 on push_close_n reads in a row
+        (closed_by_flow), pressure at the guard below stop_mbar (stop), the squeeze cap (at_cap), no position change
+        for push_stall_s (suspected_stall), a fault, Stop, or the timeout. The motor lock is held during the push (no
+        other move can interleave); a fault ends the push within one tick, then the fault retract runs. Falls back to
+        close_until when the syringe has no velocity mode or touch is unknown. Returns (pressure, reason)."""
+        pc = self.pc
+        if (not callable(getattr(self.syr, "set_velocity", None)) or not callable(getattr(self.syr, "stop", None))
+                or self.touch is None):
+            self._event("push_fallback", "no velocity mode or touch unknown: step sweep instead")
+            return self.close_until(stop_mbar, stopped=stopped)
+        sps = min(300.0, max(1.0, float(pc.get("push_sps") or 16)))
+        dt = max(0.02, float(pc.get("push_dt_s") or 0.05))
+        refresh = min(1.0, max(0.1, float(pc.get("push_refresh_s") or 0.5)))
+        n_need = max(1, int(pc.get("push_close_n") or 3))
+        stall_s = max(0.5, float(pc.get("push_stall_s") or 1.5))
+        lead = float(pc.get("push_lead_steps") or 0.0)
+        stop_mbar = min(stop_mbar, self.p_max - 5.0)
+        guard = stop_mbar - float(pc["guard_stop_margin_mbar"])
+        cap = self.touch + int(pc["max_squeeze_steps"]) * self.m
+        start = self.touch - int(round(lead * self.m))
+        if self.squeeze() < start:
+            self._move_full((start - self.squeeze()) / self.m)
+        if self.mode == "fault":
+            return self.p_1s, "fault"
+        if self.read_flow is not None and (self.past_touch_full() or 0.0) <= 0:
+            self._take_q0("start of the push")
+        q0 = self._q0_valid()
+        cfrac = float(pc["close_flow_frac"])
+        self.mode = "closing"
+        self.pmap = []
+        self.qmap: List[Tuple[float, float, float]] = []
+        reason, n_low, p, q = "stopped", 0, self.p, None
+        timeout = max(0, cap - self.squeeze()) / sps * 1.5 + 10.0
+        self._event("push_start", f"{sps:g} counts/s from {self.past_touch_full():.2f} full steps past touch; cap "
+                                  f"+{float(pc['max_squeeze_steps']):g}, guard {guard:.0f} mbar, "
+                                  f"Q0 {'?' if q0 is None else '%.1f' % q0}")
+        with self.mlock:
+            self._open_ok = False
+            t0 = clock()
+            t_cmd = -1e9
+            last_sq, t_moved = self.squeeze(), t0
+            try:
+                while True:
+                    now = clock()
+                    if self.mode == "fault":
+                        reason = "fault"
+                        break
+                    if stopped():
+                        reason = "stopped"
+                        break
+                    sq = self.squeeze()
+                    if sq >= cap:
+                        reason = "at_cap"
+                        break
+                    if now - t_cmd >= refresh:
+                        self.syr.set_velocity(sps)
+                        t_cmd = now
+                    with self.lock:
+                        p, raw = self.p, self.raw
+                    q = None
+                    if q0 is not None:
+                        try:
+                            ok, v = self.read_flow()
+                            q = float(v) if ok and v is not None and v == v else None
+                        except Exception:  # noqa: BLE001
+                            q = None
+                    pt = (sq - self.touch) / self.m
+                    if p == p:
+                        self.pmap.append((pt, p))
+                        if q is not None:
+                            self.qmap.append((pt, p, q))
+                    p_now = max(p if p == p else -1e9, (raw - self.offset) if raw == raw else -1e9)
+                    if p_now >= guard:
+                        reason = "stop"
+                        break
+                    if q is not None and q <= cfrac * q0:
+                        n_low += 1
+                        if n_low >= n_need:
+                            reason = "closed_by_flow"
+                            break
+                    else:
+                        n_low = 0
+                    if sq != last_sq:
+                        last_sq, t_moved = sq, now
+                    elif now - t_moved > stall_s:
+                        reason = "suspected_stall"
+                        break
+                    if now - t0 > timeout:
+                        reason = "timeout"
+                        break
+                    time.sleep(max(0.0, dt - (clock() - now)))
+            finally:
+                try:
+                    self.syr.stop()
+                except Exception as e:  # noqa: BLE001
+                    self._event("push_stop_failed", str(e))
+        if self.mode == "fault":
+            return self.p_1s, "fault"
+        time.sleep(0.15)                                   # the last stream line after S
+        pt = self.past_touch_full()
+        pts = "?" if pt is None else "%.2f" % pt
+        if reason == "closed_by_flow":
+            self._event("closed_by_flow", f"flow {q:.1f} uL/min = {100 * q / q0:.1f} % of Q0 {q0:.1f} at {p:.1f} mbar, "
+                                          f"{pts} full steps past touch (push)")
+            if pt is not None:
+                self.n_close_last = pt
+        elif reason == "suspected_stall":
+            self._event("suspected_stall", f"push: no position change for {stall_s:g} s at {pts} past touch")
+        self._event("push_end", f"{reason} at {pts} full steps past touch, {p:.1f} mbar, {len(self.pmap)} points")
+        self.mode = "position"
+        return p, reason
 
     def close_until(self, stop_mbar: float, step_full: Optional[float] = None,
                     stopped: Callable[[], bool] = lambda: False) -> Tuple[float, str]:

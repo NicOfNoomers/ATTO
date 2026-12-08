@@ -3344,8 +3344,14 @@ class PumpTestRunner(LiveSessionBase):
                 # closing sweep first: the fully closed point (blocked outlet) and the pressure-squeeze map
                 # that the targets use (the map belongs to this frequency: P(squeeze) follows the pump curve)
                 if (test.get("close_max", True) or targets) and not stopped():
-                    p, why = ctl.close_until(safe_float(test.get("max_stop_mbar", ctl.p_max - 5.0), ctl.p_max - 5.0),
-                                             1.0, stopped)
+                    # 8 Dec 2026: close_mode "push" = continuous push with live pressure/flow (NM: "live monitoring
+                    # and then pushing"); the step sweep now takes its coarse step from close_step_full (the fixed
+                    # 1.0 here had overridden it)
+                    stop_p = safe_float(test.get("max_stop_mbar", ctl.p_max - 5.0), ctl.p_max - 5.0)
+                    if str(ctl.pc.get("close_mode", "step")).lower() == "push":
+                        p, why = ctl.push_until(stop_p, stopped)
+                    else:
+                        p, why = ctl.close_until(stop_p, None, stopped)
                     if test.get("close_max", True):
                         # 7 Dec 2026: the tube relaxes open during the closed measurement; with closed_hold_reclose
                         # the controller re-squeezes (fine steps, within the cap) while it is measured

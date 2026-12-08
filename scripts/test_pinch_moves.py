@@ -376,4 +376,92 @@ syr.pos = c.start_pos - 60 * M
 p16, why16 = c.close_until(300)
 print(f"16) inflated Q0 285: corrected to {c.q0:.1f}; {why16}; events {[e for e in ev(c) if 'q0' in e]}")
 assert "q0_corrected" in ev(c) and abs(c.q0 - Q0) < 5 and why16 == "closed_by_flow"
+
+
+# 17) 8 Dec (NM: "live monitoring and then pushing"): push_until runs the motor at constant velocity (firmware V<sps>,
+#     re-sent; the firmware stops 2 s after the last command) and logs P and flow live. On the one-step closure of
+#     test 14 it must stop by flow just past closure, with many points inside the transition, and leave the motor stopped.
+class VelSyr(Syr):
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self.v, self.t_cmd, self.n_vcmd, self._run = 0.0, 0.0, 0, True
+        threading.Thread(target=self._loop, daemon=True).start()
+
+    deaf = False                                  # True: only the first V command arrives (lost link)
+
+    def set_velocity(self, sps):
+        with self.lock:
+            self.n_vcmd += 1
+            if self.deaf and self.n_vcmd > 1:
+                return
+            self.v, self.t_cmd = float(sps), time.time()
+
+    def stop(self):
+        with self.lock:
+            self.v = 0.0
+
+    def _loop(self):
+        acc = 0.0
+        while self._run:
+            time.sleep(0.005)
+            with self.lock:
+                if self.v and time.time() - self.t_cmd > 2.0:     # syringe_v2 watchdog
+                    self.v = 0.0
+                acc += self.v * 0.005
+                n = int(acc)
+                acc -= n
+                self.pos -= n                                     # + velocity = push in = count down
+
+
+def push17(sps, deaf=False):
+    syr = VelSyr(touch_full=80)
+    syr.deaf = deaf
+    cfg = {"limit_mbar": 330, "min_mbar": -60,
+           "pinch": {"max_squeeze_steps": 40, "approach_steps": 1650, "back_limit_pos": -9, "touch_step": 4,
+                     "max_search_steps": 100000, "max_move_counts": 800, "touch_settle_s": 0.01,
+                     "flow_window_s": 0.0, "q0_measure_s": 0.0, "close_mode": "push", "push_sps": sps,
+                     "push_lead_steps": 2.0, "push_stall_s": 0.6}}
+    c = pc.PinchController(cfg, syr, lambda: (True, 0.0), microsteps=M, read_flow=lambda: (True, 0.0))
+    c.start_pos = syr.position()
+    c.back_limit = c.start_pos - (-9)
+    pr, fl = steep(syr)
+    syr.pressure, syr.flow = pr, fl
+    c.read_sensor = lambda: (True, pr())
+    c._p_mean = lambda s: pr()
+    c.read_flow = lambda: (True, fl())
+    c.offset = 0.0
+    stop_feed = threading.Event()
+
+    def feed():                                   # stands in for the sampler thread: live p/raw
+        while not stop_feed.wait(0.01):
+            v = pr()
+            with c.lock:
+                c.p, c.raw = v, v
+    threading.Thread(target=feed, daemon=True).start()
+    closed_state(c, syr, 80)
+    syr.pos = c.start_pos - 70 * M                # open, 10 full steps before the tube
+    t = time.time()
+    p, why = c.push_until(300)
+    dur = time.time() - t
+    time.sleep(0.2)
+    stop_feed.set()
+    syr._run = False
+    mid = [round(pt, 3) for pt, pv in c.pmap if 10.0 < pv < 130.0]
+    return c, syr, p, why, mid, dur
+
+
+c17, s17, p17, why17, mid17, dur17 = push17(sps=32)
+print(f"17) push at 32 counts/s (2 full steps/s): {why17} at {p17:.1f} mbar, {c17.past_touch_full():.3f} past touch, "
+      f"{len(mid17)} points in the transition, {len(c17.pmap)} logged, {s17.n_vcmd} V commands, {dur17:.1f} s; "
+      f"motor v={s17.v}; events {[e for e in ev(c17) if 'push' in e or 'closed' in e]}")
+assert why17 == "closed_by_flow" and s17.v == 0.0
+# transition = 1 full step = 0.5 s at 32 counts/s -> ~10 reads at 50 ms; stop within (3 reads + 2 ticks) x 2 steps/s
+assert 7.0 < c17.past_touch_full() <= 8.5 and len(mid17) >= 6 and s17.n_vcmd >= 2
+assert c17.past_touch_full() >= -2.01 - 1e-9 and "push_start" in ev(c17) and "push_end" in ev(c17)
+# 17b) the V commands stop arriving after the first: the firmware watchdog stops the motor after 2 s, the count
+#      stops moving, and push_until ends with suspected_stall (an open-loop slip cannot show in the count; the cap
+#      bounds it)
+c17b, s17b, p17b, why17b, _, _ = push17(sps=64, deaf=True)
+print(f"17b) lost V commands: {why17b} at {c17b.past_touch_full():.2f} past touch; motor v={s17b.v}")
+assert why17b == "suspected_stall" and s17b.v == 0.0 and c17b.past_touch_full() < 7.0
 print("ALL PASS")
